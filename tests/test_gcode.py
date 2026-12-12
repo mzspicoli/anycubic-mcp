@@ -1,0 +1,71 @@
+import pytest
+
+from anycubic_3mf_mcp import gcode
+from anycubic_3mf_mcp.errors import ToolError
+
+SAMPLE = """\
+; HEADER_BLOCK_START
+; total layer number: 2
+; max_z_height: 0.40
+; model_instances: 1
+; HEADER_BLOCK_END
+M83
+M73 P0 R1 QuietR2 SportR1 ; NormalR60s
+;LAYER_CHANGE
+;Z:0.2
+;TYPE:Outer wall
+G1 X0 Y0 F600
+G1 X100 Y0 E1 F600
+G1 X0 Y0 F1200
+;LAYER_CHANGE
+;Z:0.4
+;TYPE:Sparse infill
+M73 P50 R0 ; NormalR20s
+G1 X50 Y0 E1 F600
+G2 X0 Y0 I-25 J0 E1
+; filament used [mm] = 1000.00, 500.00
+; filament used [g] = 3.00, 1.50
+; estimated printing time (normal mode) = 1d 2h 3m 4s
+; estimated printing time (silent mode) = 2m 0s
+; estimated printing time (sport mode) = 50s
+; CONFIG_BLOCK_START = begin
+; layer_height = 0.2
+; sparse_infill_pattern = grid
+; CONFIG_BLOCK_END = end
+"""
+
+
+@pytest.fixture
+def sample(tmp_path):
+    path = tmp_path / "x.gcode"
+    path.write_text(SAMPLE)
+    return path
+
+
+def test_summary(sample):
+    result = gcode.summary(sample)
+    assert result["time_s"] == 86400 + 2 * 3600 + 3 * 60 + 4
+    assert (result["sport_time_s"], result["silent_time_s"]) == (50, 120)
+    assert (result["filament_g"], result["filament_m"], result["layers"]) == (4.5, 1.5, 2)
+    assert result["filaments"][1] == {"slot": 2, "g": 1.5, "m": 0.5}
+
+
+def test_config(sample):
+    assert gcode.config(sample) == {"layer_height": "0.2", "sparse_infill_pattern": "grid"}
+
+
+def test_breakdown_is_scaled_to_the_progress_marks(sample):
+    result = gcode.breakdown(sample)
+    times = {f["type"]: f["time_s"] for f in result["features"]}
+    # 40 s between the marks, split 10:5 between the wall and the way back; then 20 s of infill
+    assert times == {"Outer wall": 27, "Travel and retraction": 13, "Sparse infill": 20}
+    assert [round(x["time_s"]) for x in result["layers"]] == [40, 20]
+    arc = next(f for f in result["features"] if f["type"] == "Sparse infill")
+    assert arc["length_m"] == pytest.approx(0.05 + 0.0785, abs=0.01)
+
+
+def test_unfinished_gcode_is_an_error(tmp_path):
+    path = tmp_path / "cut.gcode"
+    path.write_text("; total layer number: 2\nG1 X1\n")
+    with pytest.raises(ToolError, match="incomplete"):
+        gcode.summary(path)

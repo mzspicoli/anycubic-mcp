@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+.DS_Store
+# Models and slicer output never belong in the repository
+*.3mf
+*.stl
+*.gcode
+*.gcode.metadata

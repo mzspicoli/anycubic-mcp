@@ -1,0 +1,183 @@
+"""Run Anycubic Slicer Next's command line."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+from pathlib import Path
+
+from lxml import etree
+
+from .errors import ToolError
+from .install import Install
+from .jobs import Cancelled, Job
+from .presets import ID_KEY, PresetStore
+
+# The app installs its own crash handler, so a crash shows up either as a signal or as 128 + signal.
+# Its ordinary errors are small negative codes, seen as 156 to 255.
+_CRASH_CODES = range(129, 144)
+_NOISE = ("[trace]", "calc_exclude_triangles", "run found error")
+
+
+def crashed(code: int) -> bool:
+    return code < 0 or code in _CRASH_CODES or code > 255
+
+
+def explain(log: str) -> str:
+    """The lines of a slicer log worth showing."""
+    lines = []
+    for line in log.splitlines():
+        text = re.sub(r"^(\[[^\]]*\]\s*)+", "", line).strip()
+        if text and text not in lines and not any(n in line for n in _NOISE):
+            lines.append(text)
+    errors = [t for t in lines if re.search(r"error|fail|exceed|cannot|unable|invalid", t, re.IGNORECASE)]
+    return " | ".join((errors or lines)[-4:])[:800] or "no message"
+
+
+class Slicer:
+    def __init__(self, install: Install, store: PresetStore, concurrency: int = 2):
+        self.install = install
+        self.store = store
+        self._slots = threading.BoundedSemaphore(concurrency)
+
+    def run(self, args: list[str], job: Job, timeout: float = 3600) -> int:
+        """Run the slicer, once more if it crashes. Returns how many crashes were retried."""
+        binary = self.install.require_binary()
+        while not self._slots.acquire(timeout=0.2):
+            if job.cancel.is_set():
+                raise Cancelled
+        try:
+            for attempt in (0, 1):
+                # A fresh data folder per run keeps the app's real configuration out of reach.
+                with tempfile.TemporaryDirectory(prefix="acnext-") as scratch:
+                    code, log = self._once([str(binary), "--debug", "1", *args], Path(scratch), job, timeout)
+                if code == 0:
+                    return attempt
+                if not crashed(code):
+                    raise ToolError(f"The slicer refused (code {code}): {explain(log)}")
+            raise ToolError(
+                f"The slicer crashed twice (code {code}). Known triggers: tree supports (it can pass on "
+                f"another try) and setting values it cannot read. Last messages: {explain(log)}"
+            )
+        finally:
+            self._slots.release()
+
+    def _once(self, command: list[str], scratch: Path, job: Job, timeout: float) -> tuple[int, str]:
+        data, log = scratch / "data", scratch / "log.txt"
+        data.mkdir()
+        with open(log, "wb") as out:
+            process = subprocess.Popen(
+                [command[0], "--datadir", str(data), *command[1:]],
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=out,
+                cwd=scratch,
+                start_new_session=True,
+            )
+            deadline = time.monotonic() + timeout
+            try:
+                while process.poll() is None:
+                    if job.cancel.wait(0.1):
+                        raise Cancelled
+                    if time.monotonic() > deadline:
+                        raise ToolError(f"The slicer did not finish within {timeout:g} s and was stopped.")
+            finally:
+                if process.poll() is None:
+                    _kill(process)
+        return process.returncode, log.read_text("utf-8", "replace")
+
+    def slice(self, source: Path, out: Path, plate: int, job: Job, export: bool, timeout: float) -> int:
+        """Slice plate `plate` (0-based, -1 for all) into `out`."""
+        out.mkdir(parents=True, exist_ok=True)
+        extra = ["--export-3mf", "sliced.gcode.3mf"] if export else []
+        return self.run(
+            ["--slice", str(plate + 1), "--outputdir", str(out), *extra, str(source)], job, timeout
+        )
+
+    def import_models(
+        self, paths: list[Path], printer: str, process: str, filament: str, out: Path, job: Job
+    ) -> Path:
+        """Turn model files into a project, laid out by the slicer, with system presets."""
+        out.mkdir(parents=True, exist_ok=True)
+        files = {}
+        for kind, name in (("printer", printer), ("process", process), ("filament", filament)):
+            files[kind] = out / f"{kind}.json"
+            values = {
+                "type": "machine" if kind == "printer" else kind,
+                "name": name,
+                "from": "system",
+                "inherits": "",
+                "instantiation": "true",
+                ID_KEY[kind]: [name] if kind == "filament" else name,
+                **self.store.resolve(kind, name),
+            }
+            if kind != "printer":
+                values["compatible_printers"] = [printer]
+            if kind == "filament" and values.get("default_filament_colour"):
+                values["filament_colour"] = values["default_filament_colour"]
+            files[kind].write_text(json.dumps(values), "utf-8")
+        self.run(
+            [
+                "--load-settings",
+                f"{files['printer']};{files['process']}",
+                "--load-filaments",
+                str(files["filament"]),
+                "--arrange",
+                "1",
+                "--outputdir",
+                str(out),
+                "--export-3mf",
+                "imported.3mf",
+                *map(str, paths),
+            ],
+            job,
+        )
+        return self._made(out / "imported.3mf")
+
+    def orient(self, source: Path, out: Path, job: Job) -> Path:
+        out.mkdir(parents=True, exist_ok=True)
+        options = ["--orient", "1", "--arrange", "0"]
+        self.run([*options, "--outputdir", str(out), "--export-3mf", "oriented.3mf", str(source)], job)
+        return self._made(out / "oriented.3mf")
+
+    @staticmethod
+    def _made(path: Path) -> Path:
+        if not path.is_file():
+            raise ToolError("The slicer reported success but wrote no file.")
+        return path
+
+
+def _kill(process: subprocess.Popen) -> None:
+    if sys.platform == "win32":
+        process.kill()
+    else:
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def slice_warnings(sliced: Path, plate: int) -> list[str]:
+    """Warnings the slicer stored for a plate in the sliced 3MF."""
+    try:
+        with zipfile.ZipFile(sliced) as z:
+            root = etree.fromstring(z.read("Metadata/slice_info.config"))
+    except (OSError, KeyError, zipfile.BadZipFile, etree.XMLSyntaxError):
+        return []
+    for entry in root.findall("plate"):
+        meta = {m.get("key"): m.get("value") for m in entry.findall("metadata")}
+        if meta.get("index") == str(plate + 1):
+            return [w.get("msg", "").replace("_", " ") for w in entry.findall("warning")]
+    return []
+
+
+def free_space(path: Path, needed: int) -> None:
+    if shutil.disk_usage(path).free < needed:
+        raise ToolError(f"Less than {needed >> 20} MB free in the temporary folder.")
