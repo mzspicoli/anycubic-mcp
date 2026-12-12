@@ -8,7 +8,7 @@ First version.
 
 ### Added
 
-- Open, edit and export Anycubic Slicer Next projects, or start one from STL, OBJ or STEP files.
+- Open, edit and export Anycubic Slicer Next projects, or start one from STL or OBJ files.
 - Change settings for the project, an object or a part, and switch presets.
 - Move, copy, arrange, cut, split, join and simplify objects. Add holes, modifiers and support blockers.
 - Height ranges, variable layer height, brim ears, pauses and filament changes.

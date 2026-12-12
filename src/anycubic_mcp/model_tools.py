@@ -44,7 +44,8 @@ class LayerCode(TypedDict):
 # ---------------------------------------------------------------------- history
 @tool()
 def undo() -> dict[str, Any]:
-    """Take back the last change to the project (up to 50). A slice made before that change is valid again."""
+    """Take back the last change to the project (up to 50). If a plate was not sliced
+    since, its slice from before that change is valid again."""
     s = session()
     with s.lock:
         s.current().undo()
@@ -443,7 +444,8 @@ def plate_set_custom_gcode(
     remove: list[LayerPlace] | None = None,
     clear: bool = False,
 ) -> dict[str, Any]:
-    """Act at the start of a layer: pause (with an optional message, to insert a nut or change a spool by hand),
+    """Act at the start of a layer: pause (to insert a nut or change a spool by hand; its message stays in the project,
+    the printer does not show it),
     custom G-code, or change_filament to another filament_slot from that layer up (only on a plate that prints
     with one filament). The layer is given by z in mm, its top, the nearest one being used, or by its 1-based
     number in an up-to-date slice. One entry per layer. Applies clear, remove, then add."""
@@ -457,4 +459,10 @@ def plate_set_custom_gcode(
                 done.breakdown = gcode.breakdown(done.gcode)
             layers = [row["z"] for row in done.breakdown["layers"]]
         editing.set_codes(p, plate, add, remove, clear, layers)
-        return {"plate": plate, "layer_gcode": [c.describe() for c in p.extras.codes[plate]]}
+        reply = {"plate": plate, "layer_gcode": [c.describe() for c in p.extras.codes[plate]]}
+        if any(c["type"] == "pause" and c.get("message") for c in reply["layer_gcode"]):
+            reply["note"] = (
+                "The pause message stays in the project. The slicer leaves it out of the G-code, so the printer "
+                "will not show it."
+            )
+        return reply

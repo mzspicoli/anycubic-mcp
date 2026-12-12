@@ -8,7 +8,7 @@ they do the same job. This page lists the differences, against the nightly of De
 | Tool | Difference here |
 |---|---|
 | `project_open` | 3MF projects only, no G-code |
-| `project_import` | STL, OBJ, STEP and 3MF, no ZIP archives. With `new_project` it replaces `project_new` |
+| `project_import` | STL, OBJ and 3MF, no STEP and no ZIP archives. With `new_project` it replaces `project_new` |
 | `project_export` | G-code, `.gcode.3mf`, `.3mf` and STL. Also replaces `project_save` |
 | `object_transform` | Also centres, drops to the bed and scales to a size. Moves objects, not single parts |
 | `object_delete` | Whole objects. `part_delete` removes parts |

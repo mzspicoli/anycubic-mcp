@@ -316,6 +316,11 @@ def test_filament_slots(cube, tmp_path):
         features = (await call("plate_slice_stats"))["features"]
         assert sum(f["time_s"] for f in features) == pytest.approx(reply["time_s"], rel=0.01)
         assert next(f for f in features if f["type"] == "Filament change")["time_s"] > reply["time_s"] / 4
+        assert sum(f["filament_g"] for f in features) == pytest.approx(reply["filament_g"], abs=0.1)
+        infill = sum(m.e for m in moves(text) if m.type == "Sparse infill") * 2.405 * 1.24 / 1000
+        assert next(f for f in features if f["type"] == "Sparse infill")["filament_g"] == pytest.approx(
+            infill, rel=0.02
+        )
 
         # Slot 1 goes: what used it takes slot 2, which becomes 1; the silk one becomes 2.
         await call("object_set_filament", objects=[1], filament_slot=3)
@@ -362,6 +367,7 @@ def test_layer_gcode(cube, tmp_path):
         ]
         reply = await call("plate_set_custom_gcode", add=add)
         assert [c["z"] for c in reply["layer_gcode"]] == [5, 10, 15]
+        assert "message" in reply["note"]
         _, text = await b.slice()
 
         def at(marker):
@@ -495,12 +501,37 @@ def test_wall_thinner_than_a_line_is_not_printed(cube, tmp_path):
         await call("object_add_primitive", shape="cube", size=[60, 0.3, 10], position=[130, 60])
         assert [r["percent"] for r in (await call("object_analyze", object=1))["thin"]] == [100, 100]
         refusal = await call.refused("plate_slice", plates=0)  # nothing of the wall would be printed
-        assert "refused" in refusal
+        assert "first layer" in refusal
         await call("object_add_primitive", shape="cube", size=[60, 1.2, 10], position=[130, 100])
         await call("object_assemble", objects=[1, 2])
         assert [r["percent"] for r in (await call("object_analyze", object=1))["thin"]] == [20, 20]
         printed = [m for m in moves((await b.slice())[1]) if m.type == "Outer wall"]
         assert not [m for m in printed if m.y < 70]
         assert [m for m in printed if 90 < m.y < 110]
+
+    bench(cube, tmp_path, steps)
+
+
+def test_object_standing_on_a_point(cube, tmp_path):
+    """The slicer gives up without a reason, so the server looks for one."""
+
+    async def steps(call, b):
+        await call("object_add_primitive", shape="cone", size=[20, 20], position=[170, 130], name="top")
+        await call("object_transform", object=1, rotate=[180, 0, 0])
+        message = await call.refused("plate_slice", wait_s=50)
+        assert "'top'" in message and "first layer" in message and "Errors" not in message
+        compared = await call("plate_compare", variants={"walls": {"wall_loops": 3}})
+        assert all("'top'" in row["error"] for row in compared["variants"])
+
+    bench(cube, tmp_path, steps)
+
+
+def test_split_keeps_the_names_of_parts(cube, tmp_path):
+    async def steps(call, b):
+        await call("object_add_primitive", shape="cube", size=[10, 10, 10], position=[170, 130], name="lid")
+        await call("object_rename", object=0, name="box")
+        await call("object_assemble", objects=[0, 1], name="pair")
+        await call("object_split", object=0)
+        assert [o["name"] for o in (await call("object_list"))["objects"]] == ["box", "lid"]
 
     bench(cube, tmp_path, steps)

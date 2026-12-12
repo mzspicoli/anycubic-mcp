@@ -28,6 +28,10 @@ _CRASH_CODES = range(129, 144)
 _NOISE = ("[trace]", "calc_exclude_triangles", "run found error")
 
 
+class NoReason(ToolError):
+    """The slicer gave up on a plate and did not say why."""
+
+
 def crashed(code: int) -> bool:
     return code < 0 or code in _CRASH_CODES or code > 255
 
@@ -68,6 +72,8 @@ class Slicer:
                 if code == 0:
                     return attempt
                 if not crashed(code):
+                    if re.search(r"error for partplate \d+\. Errors\s*$", log, re.MULTILINE):
+                        raise NoReason(f"The slicer stopped (code {code}) without giving a reason.")
                     raise ToolError(f"The slicer refused (code {code}): {explain(log)}")
             raise ToolError(
                 f"The slicer crashed twice (code {code}). Known triggers: tree supports (it can pass on "
@@ -127,8 +133,9 @@ class Slicer:
             }
             if kind != "printer":
                 values["compatible_printers"] = [printer]
-            if kind == "filament" and values.get("default_filament_colour"):
-                values["filament_colour"] = values["default_filament_colour"]
+            if kind == "filament":
+                colour = values.get("default_filament_colour")
+                values["filament_colour"] = colour if colour and all(colour) else ["#FFFFFF"]
             files[kind].write_text(json.dumps(values), "utf-8")
         self.run(
             [

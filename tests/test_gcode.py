@@ -84,3 +84,16 @@ def test_filament_changes_count_as_such(tmp_path):
     result = gcode.breakdown(path)
     assert {f["type"]: f["time_s"] for f in result["features"]} == {"Outer wall": 60, "Filament change": 40}
     assert result["layers"][0]["time_s"] == 100
+
+
+def test_grams_are_those_of_the_printed_lines(tmp_path):
+    """Filament pulled back and pushed again is no extra material, and what the lines don't use was purged."""
+    path = tmp_path / "x.gcode"
+    path.write_text(
+        "; total layer number: 1\nM83\n;LAYER_CHANGE\n;Z:0.2\n;TYPE:Outer wall\nG1 X0 Y0 F600\nG1 X100 E100\n"
+        "G1 E-50\n;TYPE:Sparse infill\nG1 E50\nG1 X0 E100\nT1\n;TYPE:Outer wall\nG1 X100 E100\n"
+        "; filament used [mm] = 250.00, 150.00\n; filament used [g] = 2.50, 3.00\n"
+        "; total filament change = 1\n; estimated printing time (normal mode) = 1m 40s\n"
+    )
+    grams = {f["type"]: f["filament_g"] for f in gcode.breakdown(path)["features"]}
+    assert grams == {"Outer wall": 3.0, "Sparse infill": 1.0, "Filament change": 1.5}

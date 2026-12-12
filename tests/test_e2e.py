@@ -25,6 +25,7 @@ def project_file(tmp_path_factory):
         assert made["printer"] == PRINTER
         assert made["added"] == [0, 1]
         assert made["modified"] == {}
+        assert (await call("filament_list"))["filaments"][0]["colour"]
         await call("project_export", path=str(folder / "two.3mf"))
 
     run(scenario)
@@ -122,6 +123,7 @@ def test_import_keeps_the_orientation_and_preview_shows_the_slice(tmp_path):
     async def scenario(call):
         made = await call("project_import", paths=[str(long), str(tall)], printer=PRINTER)
         assert made["sizes_mm"] == {"0": [150, 40, 20], "1": [30, 150, 10]}
+        assert "outside_bed" not in made
         assert (await call("plate_slice"))["plates"][0]["instances"] == 2
         reply = await call.client.call_tool("plate_preview", {"show": "slice", "layer": 10, "view": "top"})
         assert not reply.is_error
@@ -177,5 +179,16 @@ def test_every_preset_choice_slices(project_file):
         chosen = await call("preset_select", type="printer", name="Anycubic Kobra S1 0.4 nozzle")
         assert "Kobra S1" in chosen["selected"]["process"]
         assert (await call("plate_slice"))["plates"][0]["not_applied"] == []
+
+    run(scenario)
+
+
+def test_import_says_what_does_not_fit(tmp_path):
+    wide = write_box_stl(tmp_path / "wide.stl", 300, 290, 20)
+
+    async def scenario(call):
+        made = await call("project_import", paths=[str(wide)], printer=PRINTER)
+        assert made["outside_bed"] == [0]
+        assert (await call("object_list"))["objects"][0]["instances"][0]["outside_bed"] is True
 
     run(scenario)

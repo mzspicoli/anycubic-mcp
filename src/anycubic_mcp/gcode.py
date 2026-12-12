@@ -234,7 +234,7 @@ def _durations(t: Toolpath) -> np.ndarray:
 
 
 def breakdown(path: Path) -> dict[str, Any]:
-    """Time per line type and per layer.
+    """Time and filament per line type, and time per layer.
 
     The moves are timed with their acceleration, then each stretch between two progress marks (M73, which
     carry the slicer's own remaining seconds) is scaled to the time the slicer gives it."""
@@ -254,20 +254,25 @@ def breakdown(path: Path) -> dict[str, Any]:
     count = len(t.kinds)
     time_ = np.bincount(t.kind, seconds_, count)
     far = np.bincount(t.kind, np.where(t.direction[:, :3].any(axis=1), t.length, 0), count)
-    push = np.bincount(t.kind[prints], t.push[prints], count)
+    # Filament pulled back and pushed again on the spot is no extra material, so only lines count.
+    lines = prints & (t.push > 0) & t.direction[:, :3].any(axis=1)
+    stated = summary(path)
+    slots = stated.get("filaments") or [{"g": stated["filament_g"], "m": stated["filament_m"]}]
+    per_mm = np.array([s["g"] / s["m"] / 1000 if s["m"] else 0.0 for s in slots])
+    tool = np.minimum(t.tool[lines], len(slots) - 1)
+    grams = np.bincount(t.kind[lines], t.push[lines] * per_mm[tool], count)
     inside = t.layer >= 0
     per_layer = np.bincount(t.layer[inside], seconds_[inside], len(t.heights))
     for layer, wait in waits:
         if layer >= 0:
             per_layer[layer] += wait
-    total, pushed = time_.sum() + idle or 1.0, push.sum() or 1.0
+    total = time_.sum() + idle or 1.0
+    purged = max(0.0, stated["filament_g"] - float(grams.sum())) if "filament_changes" in stated else 0.0
     rows = [
-        (t.kinds[k], float(time_[k]), float(far[k]), float(push[k] / pushed))
-        for k in range(count)
-        if time_[k] > 0
+        (t.kinds[k], float(time_[k]), float(far[k]), float(grams[k])) for k in range(count) if time_[k] > 0
     ]
-    if idle:
-        rows.append((IDLE, idle, 0.0, 0.0))
+    if idle or purged:
+        rows.append((IDLE, idle, 0.0, purged))
     return {
         "features": [
             {
@@ -275,9 +280,9 @@ def breakdown(path: Path) -> dict[str, Any]:
                 "time_s": round(time),
                 "share_pct": round(float(100 * time / total), 1),
                 "length_m": round(length / 1000, 2),
-                "filament_pct": round(100 * share, 1),
+                "filament_g": round(weight, 2),
             }
-            for name, time, length, share in sorted(rows, key=lambda row: -row[1])
+            for name, time, length, weight in sorted(rows, key=lambda row: -row[1])
         ],
         "layers": [
             {"layer": n + 1, "z": z, "time_s": round(float(per_layer[n]), 1)} for n, z in enumerate(t.heights)

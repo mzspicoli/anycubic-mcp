@@ -259,15 +259,19 @@ def split(p: Project, obj: Object, into: str, keep_z: bool) -> dict[str, Any]:
         if part.kind != "normal_part":
             continue
         found = _pieces_of(p.mesh(part))
-        pieces += [(part, m if len(found) > 1 else None) for m in found]
+        if len(found) > 1:
+            base = obj.name if len(parts) == 1 else part.name
+            pieces += [(part, m, f"{base} {n + 1}") for n, m in enumerate(found)]
+        else:
+            pieces.append((part, None, part.name))
     if len(pieces) < 2:
         raise ToolError(f"'{obj.name}' is one connected piece, so there is nothing to split.")
     if len(pieces) > 200:
         raise ToolError(f"'{obj.name}' has {len(pieces)} separate pieces, too many to make objects of.")
     others = [Piece(part) for part in parts if part.kind != "normal_part"]
     ids = [
-        builder.add_object(f"{obj.name} {n + 1}", [Piece(part, mesh), *others], _places(obj), obj)
-        for n, (part, mesh) in enumerate(pieces)
+        builder.add_object(name or obj.name, [Piece(part, mesh), *others], _places(obj), obj)
+        for part, mesh, name in pieces
     ]
     builder.finish()
     for new_id in ids:
@@ -315,16 +319,23 @@ def assemble(p: Project, indices: list[int], name: str | None) -> dict[str, Any]
     back = _inverse(numbers(first.instances[0].item.get("transform")))
     pieces, moved = [], set()
     for obj in chosen:
+        own_parts = p.parts(obj)
         place = _chain(numbers(obj.instances[0].item.get("transform")), back)
         own = p.object_overrides(obj) if obj is not first else {}
         moved |= own.keys()
-        for part in p.parts(obj):
+        for part in own_parts:
             for key, value in own.items():
                 if metadata(part.settings, key) is None:
                     set_metadata(part.settings, key, value)
             if metadata(part.settings, "extruder") is None:
                 set_metadata(part.settings, "extruder", str(filament_of(obj.settings)))
-            pieces.append(Piece(part, transform=_chain(part.transform, place), name=part.name))
+            pieces.append(
+                Piece(
+                    part,
+                    transform=_chain(part.transform, place),
+                    name=obj.name if len(own_parts) == 1 else part.name,
+                )
+            )
     builder = Builder(p)
     new_id = builder.add_object(check_name(name) if name else "Assembly", pieces, _places(first), first)
     p.delete([o.index for o in chosen])

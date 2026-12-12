@@ -104,6 +104,24 @@ def test_job_can_be_polled_and_cancelled(fake):
     assert time.monotonic() - started < 5
 
 
+def test_numbers_asked_for_while_slicing(fake):
+    server.plate_slice()
+    server.settings_set({"layer_height": 0.1})
+    fake.write_text("hang")
+    job = server.plate_slice(wait_s=0.2)["job"]
+    with pytest.raises(ToolError, match=f"{job}.*app_wait"):
+        server.plate_slice_stats()
+    server.job_cancel(job)
+    with pytest.raises(ToolError, match="Call plate_slice again"):
+        server.plate_slice_stats()
+
+
+def test_step_files_are_refused_with_a_way_out(fake, tmp_path):
+    (tmp_path / "part.step").write_text("ISO-10303-21;")
+    with pytest.raises(ToolError, match="STEP.*STL"):
+        server.project_import([str(tmp_path / "part.step")])
+
+
 def test_ignored_setting_is_reported(fake):
     server.settings_set({"sparse_infill_pattern": "banana"})
     plate = server.plate_slice()["result"]["plates"][0]

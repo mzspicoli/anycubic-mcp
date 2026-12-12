@@ -21,11 +21,19 @@ Measured with 2.0.0.3 on macOS (Apple Silicon) in December 2026. Each point shap
 - **`nozzle_temperature` does not reach the first layer**, which has `nozzle_temperature_initial_layer`. The same holds
   for bed temperatures. `settings_set` says so.
 
+- **A pause message is not in the G-code.** The project keeps it, but at that layer there is only `;PAUSE_PRINT` and the
+  printer's pause command.
+- **The filament used includes the purge at colour changes**, which no printed line shows. In the G-code it is the
+  difference between the stated total and the lines.
+
 ## Crashes
 
 - **A plate with a name crashes it, always** (`plater_name` not empty). Copies made for the slicer have blank names.
 - **An object more than 0.001 mm below the bed crashes it, always.** If nothing on the plate touches the bed, it
   refuses with 156 and "Unable to create exclude triangles". `plate_slice` checks both beforehand.
+- **An object standing on a point stops it with 156 and no reason** ("found slicing or export error for partplate 1.
+  Errors"), even at the highest log level. The first layer comes out empty. `plate_slice` names the object.
+- **STEP files are refused** with 250, "Unknown file format", though the app opens them.
 - A number it cannot read (`layer_height = abc`) crashes it. `settings_set` refuses such values.
 - `--scale` and `--rotate` crash it, so transforms are written into the 3MF.
 - Tree supports crash now and then in `TreeSupport::drop_nodes`; the same input passes on another try. A crash
