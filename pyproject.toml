@@ -11,6 +11,7 @@ dependencies = [
     "numpy>=1.26",
     "lxml>=5",
     "manifold3d>=3.2",
+    "typing-extensions>=4.12",
 ]
 
 [project.scripts]
@@ -33,4 +34,3 @@ markers = ["slicer: needs Anycubic Slicer Next installed on this computer"]
 
 [tool.ruff]
 line-length = 110
-extend-exclude = ["docs/reference"]

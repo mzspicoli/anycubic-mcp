@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired
+
+from typing_extensions import TypedDict  # pydantic refuses the one in typing on Python 3.11
 
 from . import build, gcode
 from .app import InstanceIndex, ObjectIndex, ObjectIndexes, PartIndex, PlateIndex, Slot, session, tool

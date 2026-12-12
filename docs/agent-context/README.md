@@ -8,7 +8,7 @@
 | [../parity.md](../parity.md) | OrcaSlicer's tools and what is possible here |
 | [../printer-control.md](../printer-control.md) | Printing, rack and camera: what is possible, not built |
 | [audit-findings.md](audit-findings.md) | Review of the server against two MCP checklists |
-| [../reference/](../reference/) | The slicer's `--help` and the first prototypes (in Portuguese), kept unchanged |
+| [../reference/](../reference/) | The slicer's `--help`, as printed by 2.0.0.3 |
 
 ## Code map (`src/anycubic_mcp/`)
 
