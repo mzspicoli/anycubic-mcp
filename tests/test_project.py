@@ -90,6 +90,17 @@ def test_arrange_turns_boxes_when_that_is_the_only_way(open_project):
     assert placed(p, 0)["size"] == [180, 20, 5]
 
 
+def test_arrange_names_a_spacing_that_fits(open_project):
+    p = open_project(boxes=((98, 180, 5),) * 2)
+    with pytest.raises(ToolError, match="They fit with spacing 4"):
+        p.arrange(0, 10, False)
+    assert p.revision == 0
+    p.arrange(0, 4, False)
+    p = open_project(boxes=((99.5, 180, 5),) * 2)
+    with pytest.raises(ToolError, match="Remove some"):
+        p.arrange(0, 10, False)
+
+
 def test_plates_sit_side_by_side(open_project):
     p = open_project(boxes=((10, 10, 10),) * 3, plates=3)
     assert [placed(p, n)["plate"] for n in range(3)] == [0, 1, 2]

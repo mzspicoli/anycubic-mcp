@@ -44,7 +44,16 @@ has `repeats` for that.
 - Any setting also works as an option (`--layer-height 0.28`). The server does not use that: a project with the
   change inside is the same thing the user can open later.
 - `calc_exclude_triangles: Unable to create exclude triangles` is printed by successful runs too.
-- `--clone-objects` works on model files only, not on a 3MF.
+- `--clone-objects` works on model files only, not on a 3MF. `--repetitions 3` does copy a 3MF's plate, but only
+  when slicing one plate (`--slice 0` gives 254).
+- `--arrange 1` keeps about 2 mm between objects and turns some by 45 degrees. **What does not fit goes to new
+  plates, exit code 0**: 60 objects became plates of 27, 28 and 5, each with its own G-code. Anyone reading only
+  `plate_1.gcode` gets the numbers of a part of the job. `object_clone` and `object_arrange` refuse instead, and
+  name a smaller spacing if one fits.
+- `--sanitize-3mf` needs `--export-3mf`, and wrote no thumbnails in spite of its help text (tried with a project
+  that had none).
+- A larger `support_threshold_angle` means more support. On one model, 15, 22 and 35 degrees took 12h 27m,
+  13h 1m and 15h 59m.
 - `--arrange` and `--orient` with `--export-3mf` work without slicing. The exported project has its meshes
   re-centred, so its positions cannot be copied back, but its rotations can.
 - `--export-stl` writes a folder with one file per object.
