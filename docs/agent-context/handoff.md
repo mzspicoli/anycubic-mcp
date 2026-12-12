@@ -36,6 +36,6 @@ Updated 2026-12-12.
 ## Next steps
 
 1. Second test session by the owner, with the new tools.
-2. CI for the unit tests.
+2. Tests on Windows: GitHub runs the 84 unit tests on Linux and macOS only.
 3. Candidates: plate pictures drawn anew in exported files (the printer's screen shows them), position and size of
    each part in `object_list`, calibration models, and the rows marked "Not yet" in [parity.md](../parity.md).

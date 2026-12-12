@@ -1,142 +1,195 @@
 # anycubic-mcp
 
-An [MCP](https://modelcontextprotocol.io) server that lets an AI agent open, change, slice and compare
-**Anycubic Slicer Next** projects without the app's window. It drives the slicer you already have through its
-command line, and follows the tool names of OrcaSlicer's built-in MCP server where that makes sense.
+[![tests](https://github.com/mzspicoli/anycubic-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/mzspicoli/anycubic-mcp/actions/workflows/tests.yml)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-> Unofficial. Not affiliated with Anycubic or OrcaSlicer.
+Use Anycubic Slicer Next from Claude, or any other [MCP](https://modelcontextprotocol.io) client. Open your `.3mf`
+project, ask for changes in plain words, compare a few settings, and get a sliced file back. The slicer's window
+stays closed the whole time.
 
-```
-You:    How much time does nativity.3mf lose if I go to 0.2 mm layers and lightning infill?
-Agent:  project_open → plate_compare → "current" 13h, "light" 9h 20m, 55 g less filament
-You:    Do it, and save it next to the original.
-Agent:  settings_set → project_export nativity_light.3mf
-```
+| The plate | The same plate, sliced, stopped at layer 70 |
+|---|---|
+| ![Four simple models on a print bed](docs/images/plate.png) | ![The printed lines of the first 70 layers](docs/images/slice.png) |
 
-## What it does
+Both pictures come straight from the `plate_preview` tool.
 
-- Opens a 3MF project with its own settings, or starts one from STL, OBJ or STEP files.
-- Reads and changes print, filament and printer settings, for the project or for one object, and switches presets.
-- Moves, turns, scales, mirrors, clones, arranges and auto-orients objects; cuts, splits, joins and simplifies them;
-  adds basic shapes, holes, modifiers and support blockers.
-- Sets layer heights by zone, brim ears, filaments and colours, plates with their own settings, and pauses or colour
-  changes at a height. Every edit can be undone.
-- Draws the plate, or the sliced lines up to any layer, as a picture.
-- Slices in the background and reports normal, sport and silent time, grams, layers, and time per line type.
-- Compares variants of the settings side by side.
-- Exports G-code, `.gcode.3mf`, an editable `.3mf`, or STL.
+This is an unofficial project. Anycubic has nothing to do with it.
 
-It also catches what the slicer's command line gets wrong without a word: a nozzle temperature that is ignored
-because a per-nozzle copy wins, an unknown infill pattern replaced by the default, an object outside the bed left
-out of the print, a time in a multi-colour file that is not the total. See [docs/slicer-behaviour.md](docs/slicer-behaviour.md).
+## What you can ask
 
-## Requirements
+> Open ~/prints/desk-tray.3mf. Is it faster with 0.28 mm layers or with lightning infill?
 
-- Anycubic Slicer Next, installed and opened once. Developed with 2.0.0.3 on macOS (Apple Silicon). The Windows
-  paths are in the code but **not tested**.
-- [uv](https://docs.astral.sh/uv/), or Python 3.11 or newer.
+For the plate in the pictures, the answer was:
+
+| | Time | Filament | Layers |
+|---|---|---|---|
+| As it is (gyroid, 0.2 mm) | 2h 5m | 58.0 g | 260 |
+| 0.28 mm layers | 1h 48m | 61.2 g | 186 |
+| Lightning infill | 1h 28m | 44.8 g | 260 |
+
+Some others that work:
+
+- "Cut the statue at 60 mm and lay both halves flat."
+- "Give the bracket five walls and leave everything else alone."
+- "Pause at 12 mm so I can drop the magnets in."
+- "Put the lid on a second plate, in green."
+- "Why does this take nine hours? Where does the time go?"
+- "Export the G-code next to the original."
 
 ## Install
 
-```bash
-git clone https://github.com/mzspicoli/anycubic-mcp
-```
+You need Anycubic Slicer Next, installed and opened at least once so its presets exist, and
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+### Claude Code
 
 ```bash
-cd anycubic-mcp && uv sync
+claude mcp add --scope user anycubic-mcp -- uvx --from git+https://github.com/mzspicoli/anycubic-mcp anycubic-mcp
 ```
 
-Register it in Claude Code (run this in the repository's folder):
+### Claude Desktop, Cursor and most others
 
-```bash
-claude mcp add --scope user anycubic-mcp -- uv run --directory "$PWD" anycubic-mcp
-```
-
-Any other MCP client:
+Add this to the client's MCP configuration (`claude_desktop_config.json`, `~/.cursor/mcp.json`...):
 
 ```json
 {
   "mcpServers": {
     "anycubic-mcp": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/this/repository", "anycubic-mcp"]
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/mzspicoli/anycubic-mcp", "anycubic-mcp"]
     }
   }
 }
 ```
 
-| Environment variable | Meaning |
+If the client says it can't find `uvx`, run `which uvx` in a terminal and put the full path in `command`. Desktop apps
+on macOS often don't see the same `PATH` as your shell.
+
+### VS Code
+
+In `.vscode/mcp.json`, with `servers` instead of `mcpServers`:
+
+```json
+{
+  "servers": {
+    "anycubic-mcp": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/mzspicoli/anycubic-mcp", "anycubic-mcp"]
+    }
+  }
+}
+```
+
+### Check that it works
+
+Ask your client: "What does anycubic-mcp say about my slicer?" It should call `app_state` and find the program and a
+few hundred presets. If `slicer_found` is false, set `ANYCUBIC_SLICER_BIN`.
+
+To get a newer version later, add `--refresh` after `uvx` once.
+
+| Variable | What for |
 |---|---|
-| `ANYCUBIC_SLICER_BIN` | The slicer's program file, if it is not in the usual place |
-| `ANYCUBIC_SLICER_DATA` | The app's data folder, where presets are read from |
-| `ANYCUBIC_MCP_JOBS` | Slices to run at the same time (default 2) |
+| `ANYCUBIC_SLICER_BIN` | Path of the slicer's program, if it isn't in the usual place |
+| `ANYCUBIC_SLICER_DATA` | The app's data folder, where your presets are |
+| `ANYCUBIC_MCP_JOBS` | How many slices run at once. Default 2 |
 
 ## Tools
 
-| Tool | What it does |
+There are 50. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
+
+| | |
 |---|---|
-| `app_state`, `app_wait`, `job_cancel` | State of the server; wait for or stop a background job |
-| `project_open`, `project_import`, `project_export` | Open a project, add models or start one from them, write files |
-| `object_list`, `object_transform`, `object_clone`, `object_delete`, `object_set_printable` | The scene |
-| `object_arrange`, `object_auto_orient` | Layout on the plate |
-| `object_add_primitive`, `object_cut`, `object_split`, `object_assemble`, `object_simplify`, `object_mirror`, `object_rename` | The shape of objects |
-| `object_set_height_ranges`, `object_set_variable_layer_height`, `object_set_brim_ears`, `object_set_filament` | What an object prints with |
-| `part_add`, `part_change_type`, `part_delete`, `part_boolean` | Holes, modifiers, support blockers and enforcers |
-| `settings_list`, `settings_get`, `settings_set` | Settings of the project, an object or a part |
-| `preset_list`, `preset_select` | Presets installed on the computer, system and user |
-| `filament_list`, `filament_add`, `filament_set_colour`, `filament_delete` | Filament slots |
-| `plate_list`, `plate_add`, `plate_duplicate`, `plate_rename`, `plate_delete` | Plates |
-| `plate_set_settings`, `plate_set_custom_gcode` | Plate type, print order; pauses and filament changes at a height |
-| `plate_slice`, `plate_slice_stats`, `plate_preview` | Slicing, its numbers and its picture |
-| `plate_compare` | Several variants side by side |
-| `undo`, `redo` | The last 50 changes |
+| Files | `project_open`, `project_import` (STL, OBJ, STEP), `project_export` (G-code, `.gcode.3mf`, `.3mf`, STL) |
+| Placing things | `object_list`, `object_transform`, `object_arrange`, `object_auto_orient`, `object_clone`, `object_delete`, `object_mirror`, `object_rename`, `object_set_printable` |
+| Changing shapes | `object_cut`, `object_split`, `object_assemble`, `object_simplify`, `object_add_primitive` |
+| Holes, modifiers, support blockers | `part_add`, `part_change_type`, `part_delete`, `part_boolean` |
+| Settings | `settings_list`, `settings_get`, `settings_set`, `preset_list`, `preset_select` |
+| Per height | `object_set_height_ranges`, `object_set_variable_layer_height`, `plate_set_custom_gcode` (pauses, colour changes) |
+| Brim | `object_set_brim_ears` |
+| Colours | `filament_list`, `filament_add`, `filament_set_colour`, `filament_delete`, `object_set_filament` |
+| Plates | `plate_list`, `plate_add`, `plate_duplicate`, `plate_rename`, `plate_delete`, `plate_set_settings` |
+| Slicing | `plate_slice`, `plate_slice_stats`, `plate_compare`, `plate_preview` |
+| The rest | `undo`, `redo`, `app_state`, `app_wait`, `job_cancel` |
 
-[docs/parity.md](docs/parity.md) compares them with OrcaSlicer's tools one by one.
+[docs/parity.md](docs/parity.md) goes through OrcaSlicer's list one tool at a time and says what is missing here.
 
-## Your files are safe
+## What has been tested
 
-- The project you open is copied. Your file is never written to, unless you export over it with
-  `overwrite: true`.
-- Each slicer run uses a throwaway configuration folder. The app's settings, presets and account are not
-  touched; presets are only read.
-- Projects that carry a post-processing script are not sliced, because slicing would run that program.
-- `plate_set_custom_gcode` puts lines of your choice in the print. The slicer does not check them.
-- The server sends nothing to a printer or over the network. **Look at the result in the app before you print it.**
+Everything was developed on one machine: macOS on Apple Silicon, Anycubic Slicer Next 2.0.0.3, presets for the Kobra X
+with a 0.4 mm nozzle.
 
-## Limits
+| | |
+|---|---|
+| Tools that edit the model | Each has a test that slices the result with the real slicer and looks for the change in the G-code: is the hole there, did the wall count go up, does the pause sit at the right height |
+| Automated tests | 107. 23 of them need the slicer installed, so GitHub runs the other 84, on Linux and macOS |
+| A large model | A 4.9 million triangle project: opened, changed, compared, sliced, cut, simplified and exported |
+| Exported projects | Opened in the app without trouble, with the changed settings marked as modified |
+| Time per line type | Compared with the app's own table for a nine-hour print. Walls and infill were within 6%; supports were 14% off and gap infill 20% |
+| Clients | Claude Code |
 
-- **No window**: no painting (supports, seams, colours), no text or SVG, no measuring. Paint already in a project is
-  kept, except on parts that are cut, joined or simplified. Those three need a closed mesh.
-- `plate_preview` is this server's own drawing, not the app's. It shows where things are, not how they will look.
-- **The slicer sometimes crashes**, mostly with tree supports. The server tries once more, but macOS may show its
-  "quit unexpectedly" message each time. It is harmless: it is not your open app that crashed.
-- **Tree supports vary from run to run.** The same project gave times and weights about 3% apart. Use `repeats` in
-  `plate_compare` before trusting a small difference.
-- Settings have no descriptions or ranges here. The words a setting takes were measured with version 2.0.0.3; with
-  another version the server only warns. Bad numbers are refused by the slicer or show up in `not_applied` after
-  slicing. For an object's own settings there is no such check.
-- Times per line type are worked out from the moves. Against the app's table for a 9-hour print, large types were
-  within 6%, supports 14% and gap infill 20% off. The total is the slicer's.
-- `object_arrange` works with bounding boxes in rows on one plate. It does not see a prime tower.
-- Filaments whose temperatures do not go together (PLA with PETG) are refused by the slicer on one plate.
-- The plate pictures inside an exported 3MF are the ones the app saved last, so they can show an older arrangement.
-- G-code made by the command line holds no preview picture for the printer's screen.
-- Estimates are the slicer's. The window can show slightly different numbers for the same project.
+Not tested yet:
 
-## Related projects
+- Windows. The paths are in the code, but nobody has run it there.
+- Other printers, apart from switching a project to the Kobra S1 and slicing it.
+- STEP and OBJ files from real CAD programs.
+- An actual print. The G-code comes from Anycubic's slicer, but open the result in the app and look at it before you
+  send it to your printer.
 
-[pri-te-sh/anycubic-slicer-mcp](https://github.com/pri-te-sh/anycubic-slicer-mcp) is broader: previews,
-calibration, planning and printing, for model files rather than projects. If you want to go from an STL to the
-printer, start there. [docs/decisions.md](docs/decisions.md) has the comparison.
+If you try it on Windows or on another printer, an [issue](https://github.com/mzspicoli/anycubic-mcp/issues) saying how it
+went would help, even if everything worked.
 
-## Development
+## What it does to your files
+
+It copies the project when you open it and works on the copy. Your file only changes if you export over it and say
+`overwrite`. The slicer runs with a throwaway settings folder each time, so the app's presets, preferences and account
+stay as they were.
+
+Nothing is sent to a printer, and the server itself makes no network connections.
+
+A `.3mf` can carry a post-processing script that the slicer would run on your computer. Projects that have one are not
+sliced. Custom G-code you add with `plate_set_custom_gcode` is a different matter: it goes into the print as written, and
+nobody checks it.
+
+## Things that will surprise you
+
+- The slicer's command line sometimes crashes with tree supports. The server tries again, but macOS may pop up its
+  "quit unexpectedly" message. The app you have open is fine.
+- Slice the same project with tree supports twice and you can get times 2 to 3% apart. `plate_compare` has a
+  `repeats` option for that.
+- There is no painting (supports, seams, colours), no text and no SVG. Paint that is already in the project is kept,
+  except on parts you cut, join or simplify.
+- PLA and PETG can't share a plate. The slicer refuses the mix.
+- A `.3mf` you export keeps the thumbnail the app saved last, so it may show the old arrangement. G-code has no
+  thumbnail at all.
+
+The slicer also gets a few things wrong without telling anyone. It ignores a nozzle temperature if a second, per-nozzle
+copy of the setting exists, and it swaps an infill pattern it doesn't know for another. The server catches the cases I
+found; they are written up in [docs/slicer-behaviour.md](docs/slicer-behaviour.md), which may be useful even if you
+never install this.
+
+## Is this the right one?
+
+If you want to go from an STL to a running print, look at
+[pri-te-sh/anycubic-slicer-mcp](https://github.com/pri-te-sh/anycubic-slicer-mcp). It can print and make calibration models;
+this one can't. This one is for projects you already set up in the app and want to change without losing anything.
+
+## Working on it
 
 ```bash
-uv run pytest -m "not slicer"   # no slicer needed
-uv run pytest                   # with the installed slicer, over the MCP protocol
-uv run python evals/run.py      # ten questions put to Claude with these tools only
+git clone https://github.com/mzspicoli/anycubic-mcp && cd anycubic-mcp
 ```
+
+```bash
+uv sync && uv run pytest
+```
+
+Tests that need the slicer are skipped when it isn't installed. `uv run python evals/run.py` puts ten questions to Claude
+with only these tools available and checks the answers; it needs the `claude` command.
+
+The design notes are in [docs/decisions.md](docs/decisions.md), and there is a write-up on
+[controlling the printer](docs/printer-control.md), which isn't built.
 
 ## Licence
 
-[MIT](LICENSE). The slicer is a program of its own, with its own licence; none of it is included here.
+[MIT](LICENSE). Anycubic Slicer Next is a separate program with its own licence, and nothing from it is included here.
