@@ -18,8 +18,9 @@ FAKE = '''#!{python}
 import json, os, signal, sys, time, zipfile
 from pathlib import Path
 args, state = sys.argv[1:], Path({state!r})
-runs = int(state.read_text()) if state.exists() else 0
-state.write_text(str(runs + 1))
+with state.open("ab") as f:  # a byte per run: two runs at once must not disturb each other
+    runs = f.tell()
+    f.write(b".")
 mode = Path({mode!r}).read_text()
 if mode == "hang": time.sleep(60)
 if mode == "crash" or (mode == "crash once" and runs == 0): os.kill(os.getpid(), signal.SIGTRAP)
@@ -83,14 +84,14 @@ def test_two_crashes_are_an_error(fake, tmp_path):
     fake.write_text("crash")
     with pytest.raises(ToolError, match="crashed twice"):
         server.plate_slice()
-    assert (tmp_path / "runs").read_text() == "2"
+    assert (tmp_path / "runs").stat().st_size == 2
 
 
 def test_a_refusal_is_not_retried(fake, tmp_path):
     fake.write_text("refuse")
     with pytest.raises(ToolError, match="cannot exceed nozzle diameter"):
         server.plate_slice()
-    assert (tmp_path / "runs").read_text() == "1"
+    assert (tmp_path / "runs").stat().st_size == 1
 
 
 def test_job_can_be_polled_and_cancelled(fake):
