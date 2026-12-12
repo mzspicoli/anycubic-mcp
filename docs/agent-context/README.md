@@ -17,6 +17,7 @@
 | `app.py` | The session (one open project, its slices), `tool()` and the argument types shared by the tools |
 | `server.py` | Tools for projects, settings, slicing and comparing; the checks around a slice |
 | `model_tools.py` | Tools that edit objects, parts, filaments and plates |
+| `analysis.py` | Overhangs, thin walls, loose pieces (`object_analyze`) |
 | `build.py`, `solids.py` | Those edits; cutting, joining and simplifying with Manifold |
 | `extras.py` | Height ranges, layer profiles, brim ears and layer G-code, which the 3MF keeps by object number |
 | `project.py` | The 3MF: scene, transforms, arrange, merge, writing |

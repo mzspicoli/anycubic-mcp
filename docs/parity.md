@@ -78,6 +78,7 @@ unproven until somebody builds it.
 | `plate_lock` | b | Not yet |
 | `calibration_generate_test` | a + b | Not yet |
 | – | a | **`plate_compare`**: several setting variants side by side. OrcaSlicer has no such tool |
+| – | a | **`object_analyze`**: overhangs, walls too thin to print, loose pieces. OrcaSlicer has no such tool |
 
 ## Settings, presets and filaments
 

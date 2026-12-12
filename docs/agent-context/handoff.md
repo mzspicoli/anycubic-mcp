@@ -4,9 +4,9 @@ Updated 2026-12-12.
 
 ## State
 
-- Version 0.1.0 works over stdio with 50 tools. The code is public at
+- Version 0.1.0 works over stdio with 51 tools. The code is public at
   [mzspicoli/anycubic-mcp](https://github.com/mzspicoli/anycubic-mcp). MIT licence. No PyPI package.
-- 107 tests pass, 23 of them with the installed slicer on macOS. Every tool that edits the model has a test that
+- 117 tests pass, 25 of them with the installed slicer on macOS. Every tool that edits the model has a test that
   reads its effect in the G-code.
 - A first test session by the owner on a real project found seven defects, all fixed (orientation of imports, words the
   slicer does not know, layer height, times per line type, first-layer temperature, preset suggestions, lists of
@@ -36,6 +36,6 @@ Updated 2026-12-12.
 ## Next steps
 
 1. Second test session by the owner, with the new tools.
-2. Tests on Windows: GitHub runs the 84 unit tests on Linux and macOS only.
+2. Tests on Windows: GitHub runs the 92 unit tests on Linux and macOS only.
 3. Candidates: plate pictures drawn anew in exported files (the printer's screen shows them), position and size of
    each part in `object_list`, calibration models, and the rows marked "Not yet" in [parity.md](../parity.md).
