@@ -3,6 +3,8 @@ name = "anycubic-mcp"
 version = "0.1.0"
 description = "MCP server that edits, slices and compares Anycubic Slicer Next 3MF projects through the slicer's command line"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3,<3",

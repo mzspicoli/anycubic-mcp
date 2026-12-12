@@ -139,4 +139,4 @@ uv run python evals/run.py      # ten questions put to Claude with these tools o
 
 ## Licence
 
-Not decided yet. Until a licence file is added, all rights are reserved.
+[MIT](LICENSE). The slicer is a program of its own, with its own licence; none of it is included here.

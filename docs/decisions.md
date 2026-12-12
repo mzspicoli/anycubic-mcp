@@ -48,11 +48,10 @@ raw protocol tests, ten evaluation questions. Not taken: a service prefix in too
 purpose, and clients add the server's name) and replies in Markdown (one JSON form is enough). Findings:
 [agent-context/audit-findings.md](agent-context/audit-findings.md).
 
-## Open: licence
+## 2026-12-12: MIT licence
 
-Proposed: MIT, as in the neighbouring projects. Nothing was copied from OrcaSlicer (AGPL-3.0) or from the
-projects below; the server runs the slicer as a separate program and ships none of its files or profiles. Until
-the owner decides, there is no licence, and nobody else may use the code.
+The owner's choice, as in the neighbouring projects. Nothing was copied from OrcaSlicer (AGPL-3.0) or from the
+projects below; the server runs the slicer as a separate program and ships none of its files or profiles.
 
 # Neighbouring projects
 
