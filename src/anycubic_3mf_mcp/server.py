@@ -6,6 +6,7 @@ import atexit
 import copy
 import os
 import shutil
+import signal
 import statistics
 import tempfile
 import threading
@@ -902,7 +903,15 @@ def _row(name: str, values: dict[str, Any], runs: list[Any]) -> dict[str, Any]:
 
 
 def main() -> None:
+    # A client may end the server with SIGTERM, which would skip atexit and leave slicers and files behind.
+    signal.signal(signal.SIGTERM, lambda *_: _stop())
     mcp.run("stdio")
+
+
+def _stop() -> None:
+    if _session:
+        _session.close()
+    os._exit(0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,57 @@
+# How Anycubic Slicer Next's command line behaves
+
+Measured with 2.0.0.3 on macOS (Apple Silicon) in December 2026. Each point shaped the code.
+
+## Silent mistakes
+
+- **A filament setting can have copies per nozzle material, and the copy wins.** `nozzle_temperature` has
+  `nozzle_temperature_HS` and `nozzle_temperature_BRASS`; fan and layer-time settings too. The slicer fills a
+  missing copy from the plain setting, then uses the copy for the printer's `nozzle_type` (`hardened_steel`:
+  `_HS`, `brass`: `_BRASS`). Setting only the plain key has no effect and no message. `settings_set` writes the
+  copies too. (The existence of these copies was first described in pri-te-sh/anycubic-slicer-mcp's notes.)
+- **An unknown choice falls back to the default.** `sparse_infill_pattern = banana` slices with `crosshatch` and
+  exit code 0. `plate_slice` compares the settings block of the G-code with what was asked: `not_applied`.
+- **An object outside the bed is left out**, exit code 0. `plate_slice` refuses beforehand, and compares the
+  number of instances afterwards: `missing_objects`.
+
+## Crashes
+
+- A number it cannot read (`layer_height = abc`) crashes it. `settings_set` refuses such values.
+- `--scale` and `--rotate` crash it, so transforms are written into the 3MF.
+- Tree supports crash now and then in `TreeSupport::drop_nodes`; the same input passes on another try. A crash
+  is retried once.
+- A crash is seen as a negative code (signal) or 129 to 143. Ordinary errors are 156 to 255, with a message:
+  a layer higher than the nozzle allows gives 205.
+- macOS may show its crash report window for every crash.
+
+## Not deterministic
+
+Four runs of one project with tree supports (identical settings block) gave:
+
+| Run | Time | Filament |
+|---|---|---|
+| 1 | 13h 5m 15s | 183.98 g |
+| 2 | 13h 20m 41s | 187.63 g |
+| 3 | 13h 21m 35s | 187.79 g |
+| 4 | 13h 19m 44s | 187.42 g |
+
+Between two of them, the number of wall, infill and surface sections was practically the same; only the support
+sections differed. Differences below about 3% between variants with tree supports mean nothing. `plate_compare`
+has `repeats` for that.
+
+## Useful facts
+
+- Any setting also works as an option (`--layer-height 0.28`). The server does not use that: a project with the
+  change inside is the same thing the user can open later.
+- `calc_exclude_triangles: Unable to create exclude triangles` is printed by successful runs too.
+- `--clone-objects` works on model files only, not on a 3MF.
+- `--arrange` and `--orient` with `--export-3mf` work without slicing. The exported project has its meshes
+  re-centred, so its positions cannot be copied back, but its rotations can.
+- `--export-stl` writes a folder with one file per object.
+- Plates sit on a grid: `ceil(sqrt(n))` columns, a step of 1.2 times the bed, rows going down in Y.
+- G-code from the command line holds no thumbnail. A project's existing plate pictures are copied as they are,
+  so they can show an older arrangement.
+- `M73` lines end in `NormalR<seconds>s`, the remaining time, which `plate_slice_stats` uses for times per line
+  type and layer. The "first layer printing time" in the file is wrong (1 s).
+- `AnycubicSlicerNext.conf` holds the selected printer and the folder of the signed-in user's presets. It also
+  holds account secrets: read only those two values.

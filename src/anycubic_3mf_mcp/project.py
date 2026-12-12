@@ -567,6 +567,9 @@ class Project:
                         )
                     component.set(f"{PROD}path", "/" + renamed[member])
                     component.set("objectid", str(int(component.get("objectid")) + base))
+                for entry in settings.iter("metadata"):
+                    if entry.get("key") == "extruder" and int(entry.get("value")) > self.settings.slots:
+                        entry.set("value", "1")  # that filament slot does not exist here
                 for part in settings.findall("part"):
                     part.set("id", str(int(part.get("id")) + base))
                 for node in (element, *element.iter(f"{CORE}component")):
