@@ -16,7 +16,6 @@ from lxml import etree
 
 from . import solids
 from .errors import ToolError
-from .extras import Code, Range
 from .mesh import Mesh, model_xml, primitive, shells
 from .project import (
     CORE,
@@ -33,6 +32,7 @@ from .project import (
     set_metadata,
     signed_volume,
 )
+from .sidecars import Code, Range
 
 SUBTYPES = {name: subtype for subtype, name in PART_TYPES.items()}
 MAX_PLATES = 36

@@ -1,0 +1,36 @@
+name: Bug report
+description: Something failed or gave a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you asked for, what you got, and the error message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: call
+    attributes:
+      label: Tool call and reply
+      description: If your client shows them. Remove file paths you'd rather not share.
+      render: json
+  - type: input
+    id: slicer
+    attributes:
+      label: Anycubic Slicer Next version
+      placeholder: 2.0.0.3
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and MCP client
+      placeholder: macOS 15, Claude Desktop
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: Printer preset
+      placeholder: Anycubic Kobra X 0.4 nozzle

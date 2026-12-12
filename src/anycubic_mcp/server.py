@@ -38,7 +38,7 @@ from .app import (
     stop,
     tool,
 )
-from .build import plate_settings
+from .editing import plate_settings
 from .errors import ToolError
 from .jobs import Job
 from .mesh import write_stl

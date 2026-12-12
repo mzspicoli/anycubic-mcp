@@ -2,11 +2,11 @@ import math
 
 import pytest
 
-from anycubic_mcp import analysis, build
+from anycubic_mcp import analysis, editing
 
 
 def analyze(p, shape, size, rotate=None, **options):
-    index = build.add_primitive(p, shape, size, None, 0, None)
+    index = editing.add_primitive(p, shape, size, None, 0, None)
     if rotate:
         p.transform(p.object(index), 0, "relative", None, None, rotate, None, None, True)
     return analysis.analyze(p, p.object(index), 0)
@@ -37,9 +37,9 @@ def test_thin_wall(open_project, width, expected):
 
 def test_negative_part_makes_a_ceiling(open_project):
     p = open_project()
-    index = build.add_primitive(p, "cube", [30, 30, 30], None, 0, None)
+    index = editing.add_primitive(p, "cube", [30, 30, 30], None, 0, None)
     x, y = p.describe()[index]["instances"][0]["position"][:2]
-    build.add_part(p, p.object(index), "negative", "cube", [40, 10, 10], [x, y, 15], "tunnel")
+    editing.add_part(p, p.object(index), "negative", "cube", [40, 10, 10], [x, y, 15], "tunnel")
     found = analysis.analyze(p, p.object(index), 0)
     assert found["volume_cm3"] == 24
     assert found["overhangs"][0] == {"below_degrees": 15, "area_cm2": 3, "z": [20, 20]}

@@ -65,7 +65,8 @@ Add this to the client's MCP configuration (`claude_desktop_config.json`, `~/.cu
 If the client says it can't find `uvx`, run `which uvx` in a terminal and put the full path in `command`. Desktop apps
 on macOS often don't see the same `PATH` as your shell.
 
-### VS Code
+<details>
+<summary>VS Code</summary>
 
 In `.vscode/mcp.json`, with `servers` instead of `mcpServers`:
 
@@ -80,6 +81,8 @@ In `.vscode/mcp.json`, with `servers` instead of `mcpServers`:
   }
 }
 ```
+
+</details>
 
 ### Check that it works
 
@@ -113,101 +116,66 @@ There are 51. The names follow the MCP server built into OrcaSlicer, so if you k
 | Slicing | `plate_slice`, `plate_slice_stats`, `plate_compare`, `plate_preview` |
 | The rest | `undo`, `redo`, `app_state`, `app_wait`, `job_cancel` |
 
-[docs/parity.md](docs/parity.md) goes through OrcaSlicer's list one tool at a time and says what is missing here.
+[docs/orcaslicer.md](docs/orcaslicer.md) has the differences.
 
 ## Extra: a skill for finding the best settings
 
-[skills/optimize-print](skills/optimize-print) teaches Claude to prepare a print: ask what the part is for, look for
-overhangs and thin walls, slice a few variants, and show what each one costs. On a test plate with two lumpy stones it
-went from 5h to 2h 45m with lightning infill and 0.28 mm layers.
-
-It's optional, the server works without it. It comes with a [table of measured
-changes](skills/optimize-print/references/settings.md) that may be worth a look anyway (gyroid was the slowest infill on
-every shape I tried).
-
-To install it in Claude Code:
+[skills/optimize-print](skills/optimize-print) teaches Claude to prepare a print: look for overhangs and thin walls, slice
+a few variants and show what each one costs. On a plate with two lumpy stones it went from 5h to 2h 45m, with lightning
+infill and 0.28 mm layers. The server works without it.
 
 ```bash
 git clone --depth 1 https://github.com/mzspicoli/anycubic-mcp /tmp/anycubic-mcp && mkdir -p ~/.claude/skills && cp -R /tmp/anycubic-mcp/skills/optimize-print ~/.claude/skills/
 ```
 
-Then type `/optimize-print` or just ask for a faster print.
+Then type `/optimize-print` in Claude Code, or just ask for a faster print. Its
+[table of measured changes](skills/optimize-print/references/settings.md) may be worth a look on its own.
 
 ## What has been tested
 
-Everything was developed on one machine: macOS on Apple Silicon, Anycubic Slicer Next 2.0.0.3, presets for the Kobra X
-with a 0.4 mm nozzle.
+Developed on macOS (Apple Silicon) with Anycubic Slicer Next 2.0.0.3 and the Kobra X presets for a 0.4 mm nozzle.
 
-| | |
-|---|---|
-| Tools that edit the model | Each has a test that slices the result with the real slicer and looks for the change in the G-code: is the hole there, did the wall count go up, does the pause sit at the right height |
-| Automated tests | 117. 25 of them need the slicer installed, so GitHub runs the other 92, on Linux and macOS |
-| A large model | A 4.9 million triangle project: opened, changed, compared, sliced, cut, simplified and exported |
-| Exported projects | Opened in the app without trouble, with the changed settings marked as modified |
-| Time per line type | Compared with the app's own table for a nine-hour print. Walls and infill were within 6%; supports were 14% off and gap infill 20% |
-| Clients | Claude Code |
+Every tool that changes the model has a test that slices the result with the real slicer and looks for the change in the
+G-code. The tests that don't need the slicer also run on GitHub, on Linux and macOS. The largest project I tried has 4.9
+million triangles. Exported projects open in the app, with the changed settings marked as modified.
 
-Not tested yet:
+Not tested yet: Windows, other printers (apart from slicing for a Kobra S1), STEP and OBJ files from real CAD programs,
+and an actual print. Open the result in the app and look at it before you send it to your printer.
 
-- Windows. The paths are in the code, but nobody has run it there.
-- Other printers, apart from switching a project to the Kobra S1 and slicing it.
-- STEP and OBJ files from real CAD programs.
-- An actual print. The G-code comes from Anycubic's slicer, but open the result in the app and look at it before you
-  send it to your printer.
+If you try it somewhere else, [tell me how it went](https://github.com/mzspicoli/anycubic-mcp/issues), even if everything
+worked.
 
-If you try it on Windows or on another printer, an [issue](https://github.com/mzspicoli/anycubic-mcp/issues) saying how it
-went would help, even if everything worked.
+## Your files
 
-## What it does to your files
+The server works on a copy of the project. Your file only changes if you export over it and say `overwrite`. The app's
+presets, preferences and account stay as they were. Nothing is sent to a printer, and the server makes no network
+connections.
 
-It copies the project when you open it and works on the copy. Your file only changes if you export over it and say
-`overwrite`. The slicer runs with a throwaway settings folder each time, so the app's presets, preferences and account
-stay as they were.
+Projects with a post-processing script are not sliced, because the slicer would run that script on your computer. Custom
+G-code you add yourself goes into the print as written, and nobody checks it.
 
-Nothing is sent to a printer, and the server itself makes no network connections.
+## Good to know
 
-A `.3mf` can carry a post-processing script that the slicer would run on your computer. Projects that have one are not
-sliced. Custom G-code you add with `plate_set_custom_gcode` is a different matter: it goes into the print as written, and
-nobody checks it.
-
-## Things that will surprise you
-
-- The slicer's command line sometimes crashes with tree supports. The server tries again, but macOS may pop up its
-  "quit unexpectedly" message. The app you have open is fine.
-- Slice the same project with tree supports twice and you can get times 2 to 3% apart. `plate_compare` has a
-  `repeats` option for that.
-- There is no painting (supports, seams, colours), no text and no SVG. Paint that is already in the project is kept,
-  except on parts you cut, join or simplify.
+- The slicer's command line sometimes crashes with tree supports. The server tries again, but macOS may show its "quit
+  unexpectedly" message. The app you have open is fine.
+- Tree supports also make times vary by 2 to 3% between identical runs. `plate_compare` has `repeats` for that.
+- There is no painting, text or SVG. Paint already in a project is kept, except on parts you cut, join or simplify.
 - PLA and PETG can't share a plate. The slicer refuses the mix.
-- A `.3mf` you export keeps the thumbnail the app saved last, so it may show the old arrangement. G-code has no
-  thumbnail at all.
+- An exported `.3mf` keeps the thumbnail the app saved last. G-code has none.
+- The time per line type is an estimate. Against the app's own table, walls and infill were within 6%, supports 14% off.
 
-The slicer also gets a few things wrong without telling anyone. It ignores a nozzle temperature if a second, per-nozzle
-copy of the setting exists, and it swaps an infill pattern it doesn't know for another. The server catches the cases I
-found; they are written up in [docs/slicer-behaviour.md](docs/slicer-behaviour.md), which may be useful even if you
-never install this.
+The slicer gets some things wrong without saying so, like swapping an infill pattern it doesn't know for another. The
+server catches the cases I found, and [docs/slicer-behaviour.md](docs/slicer-behaviour.md) explains them.
 
-## Is this the right one?
+## Similar projects
 
 If you want to go from an STL to a running print, look at
 [pri-te-sh/anycubic-slicer-mcp](https://github.com/pri-te-sh/anycubic-slicer-mcp). It can print and make calibration models;
 this one can't. This one is for projects you already set up in the app and want to change without losing anything.
 
-## Working on it
+## Contributing
 
-```bash
-git clone https://github.com/mzspicoli/anycubic-mcp && cd anycubic-mcp
-```
-
-```bash
-uv sync && uv run pytest
-```
-
-Tests that need the slicer are skipped when it isn't installed. `uv run python evals/run.py` puts ten questions to Claude
-with only these tools available and checks the answers; it needs the `claude` command.
-
-The design notes are in [docs/decisions.md](docs/decisions.md), and there is a write-up on
-[controlling the printer](docs/printer-control.md), which isn't built.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in the [changelog](CHANGELOG.md).
 
 ## Licence
 

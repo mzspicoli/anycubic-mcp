@@ -6,7 +6,7 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict  # pydantic refuses the one in typing on Python 3.11
 
-from . import analysis, build, gcode
+from . import analysis, editing, gcode
 from .app import InstanceIndex, ObjectIndex, ObjectIndexes, PartIndex, PlateIndex, Slot, session, tool
 from .errors import ToolError
 from .project import filament_of
@@ -81,7 +81,7 @@ def object_rename(object: ObjectIndex, name: str, part: PartIndex | None = None)
     s = session()
     with s.lock:
         p = s.current()
-        build.rename(p, p.object(object), name, part)
+        editing.rename(p, p.object(object), name, part)
         return {"object": object, "part": part, "name": name}
 
 
@@ -90,7 +90,7 @@ def object_mirror(objects: ObjectIndexes, axis: Literal["x", "y", "z"]) -> dict[
     """Mirror objects along an axis of the bed, around their own centre."""
     s = session()
     with s.lock:
-        build.mirror(s.current(), objects, axis)
+        editing.mirror(s.current(), objects, axis)
         return {"mirrored": objects, "axis": axis}
 
 
@@ -108,7 +108,7 @@ def object_add_primitive(
     s = session()
     with s.lock:
         p = s.current()
-        index = build.add_primitive(p, shape, size, name, plate, position)
+        index = editing.add_primitive(p, shape, size, name, plate, position)
         return p.describe()[index]
 
 
@@ -122,7 +122,7 @@ def object_split(
     with s.lock:
         p = s.current()
         with p.atomic():
-            return build.split(p, p.object(object), into, keep_z) | {"object_count": len(p.objects())}
+            return editing.split(p, p.object(object), into, keep_z) | {"object_count": len(p.objects())}
 
 
 @tool()
@@ -133,7 +133,7 @@ def object_assemble(objects: ObjectIndexes, name: str | None = None) -> dict[str
     with s.lock:
         p = s.current()
         with p.atomic():
-            return build.assemble(p, objects, name) | {"object_count": len(p.objects())}
+            return editing.assemble(p, objects, name) | {"object_count": len(p.objects())}
 
 
 @tool()
@@ -159,7 +159,7 @@ def object_cut(
         p = s.current()
         where = (point, normal) if z is None else ([0.0, 0.0, z], [0.0, 0.0, 1.0])
         with p.atomic():
-            return build.cut(p, p.object(object), instance, *where, keep, lay_flat)
+            return editing.cut(p, p.object(object), instance, *where, keep, lay_flat)
 
 
 @tool()
@@ -170,7 +170,7 @@ def object_simplify(object: ObjectIndex, tolerance: float = 0.02) -> dict[str, A
     with s.lock:
         p = s.current()
         with p.atomic():
-            return build.simplify(p, p.object(object), tolerance)
+            return editing.simplify(p, p.object(object), tolerance)
 
 
 @tool(idempotent=True)
@@ -194,8 +194,8 @@ def object_set_height_ranges(object: ObjectIndex, ranges: list[HeightRange]) -> 
     with s.lock:
         p = s.current()
         obj = p.object(object)
-        build.set_height_ranges(p, obj, list(ranges))
-        reply = {"object": object, "height": round(build.height(p, obj), 3)} | p.extras.describe(obj.id)
+        editing.set_height_ranges(p, obj, list(ranges))
+        reply = {"object": object, "height": round(editing.height(p, obj), 3)} | p.extras.describe(obj.id)
         if ranges and "layer_height_profile" in reply:
             reply["note"] = "Its variable layer heights replace the layer heights of these ranges."
         return reply
@@ -216,7 +216,7 @@ def object_set_variable_layer_height(
     with s.lock:
         p = s.current()
         obj = p.object(object)
-        return {"object": object} | build.set_layer_heights(p, obj, action, quality, points)
+        return {"object": object} | editing.set_layer_heights(p, obj, action, quality, points)
 
 
 @tool(idempotent=True)
@@ -231,7 +231,7 @@ def object_set_brim_ears(
         p = s.current()
         obj = p.object(object)
         with p.atomic():
-            build.set_ears(p, obj, instance, list(points))
+            editing.set_ears(p, obj, instance, list(points))
             if use:
                 p.set_object_overrides(obj, {"brim_type": "painted" if points else None})
         own = p.object_overrides(obj).get("brim_type") or p.settings.config.get("brim_type")
@@ -258,7 +258,7 @@ def part_add(
         p = s.current()
         obj = p.object(object)
         with p.atomic():
-            index = build.add_part(p, obj, type, shape, size, position, name)
+            index = editing.add_part(p, obj, type, shape, size, position, name)
             if settings:
                 p.set_overrides(p.part(p.object(object), index).settings, settings)
         return {"part": index, "object": p.describe()[object]}
@@ -270,7 +270,7 @@ def part_change_type(object: ObjectIndex, part: PartIndex, type: PartType) -> di
     s = session()
     with s.lock:
         p = s.current()
-        build.change_part_type(p, p.object(object), part, type)
+        editing.change_part_type(p, p.object(object), part, type)
         return p.describe()[object]
 
 
@@ -280,7 +280,7 @@ def part_delete(object: ObjectIndex, part: PartIndex) -> dict[str, Any]:
     s = session()
     with s.lock:
         p = s.current()
-        return {"deleted": build.delete_part(p, p.object(object), part), "object": p.describe()[object]}
+        return {"deleted": editing.delete_part(p, p.object(object), part), "object": p.describe()[object]}
 
 
 @tool()
@@ -295,7 +295,7 @@ def part_boolean(
     with s.lock:
         p = s.current()
         with p.atomic():
-            return build.boolean(p, p.object(object), operation, parts)
+            return editing.boolean(p, p.object(object), operation, parts)
 
 
 # ---------------------------------------------------------------------- filament slots
@@ -382,7 +382,7 @@ def plate_add(name: str = "") -> dict[str, Any]:
         p = s.current()
         with p.atomic():
             return {
-                "plate": build.add_plate(p, build.check_name(name) if name else ""),
+                "plate": editing.add_plate(p, editing.check_name(name) if name else ""),
                 "plates": len(p.plates),
             }
 
@@ -395,7 +395,7 @@ def plate_duplicate(plate: PlateIndex) -> dict[str, Any]:
         p = s.current()
         p.plate_shift(plate)
         with p.atomic():
-            new = build.duplicate_plate(p, plate)
+            new = editing.duplicate_plate(p, plate)
         here = [o.index for o in p.objects() if any(i.plate == new for i in o.instances)]
         return {"plate": new, "plates": len(p.plates), "objects": here}
 
@@ -408,7 +408,7 @@ def plate_delete(plate: PlateIndex, delete_objects: bool = False) -> dict[str, A
     with s.lock:
         p = s.current()
         with p.atomic():
-            names = build.delete_plate(p, plate, delete_objects)
+            names = editing.delete_plate(p, plate, delete_objects)
         return {"deleted_objects": names, "plates": len(p.plates)}
 
 
@@ -420,7 +420,7 @@ def plate_rename(plate: PlateIndex, name: str) -> dict[str, Any]:
     with s.lock:
         p = s.current()
         p.plate_shift(plate)
-        build.rename_plate(p, plate, name)
+        editing.rename_plate(p, plate, name)
         return {"plate": plate, "name": name}
 
 
@@ -432,8 +432,8 @@ def plate_set_settings(plate: PlateIndex, values: dict[str, Any]) -> dict[str, A
     s = session()
     with s.lock:
         p = s.current()
-        build.set_plate_settings(p, plate, values)
-        return {"plate": plate, "settings": build.plate_settings(p, plate)}
+        editing.set_plate_settings(p, plate, values)
+        return {"plate": plate, "settings": editing.plate_settings(p, plate)}
 
 
 @tool()
@@ -456,5 +456,5 @@ def plate_set_custom_gcode(
             if done.breakdown is None:
                 done.breakdown = gcode.breakdown(done.gcode)
             layers = [row["z"] for row in done.breakdown["layers"]]
-        build.set_codes(p, plate, add, remove, clear, layers)
+        editing.set_codes(p, plate, add, remove, clear, layers)
         return {"plate": plate, "layer_gcode": [c.describe() for c in p.extras.codes[plate]]}

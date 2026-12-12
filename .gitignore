@@ -1,12 +1,27 @@
+# Python
 .venv/
 __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+build/
 dist/
+
+# Editors and systems
 .DS_Store
-# Models and slicer output never belong in the repository
+.idea/
+.vscode/
+
+# Models and slicer output
 *.3mf
 *.stl
+*.obj
+*.step
+*.stp
 *.gcode
 *.gcode.metadata
+
+# Local files
+/notes/
+*.local.*
+.env
