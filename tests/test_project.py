@@ -139,8 +139,10 @@ def test_object_overrides_can_be_removed_and_are_checked(open_project):
 
 def test_merge_gives_new_ids(open_project):
     p, other = open_project(), open_project(boxes=((5, 6, 7),))
+    other.object(0).settings.find("metadata[@key='extruder']").set("value", "3")
     assert p.merge(other, 0) == [2]
     assert placed(p, 2)["size"] == [5, 6, 7]
+    assert p.object(2).settings.find("metadata[@key='extruder']").get("value") == "1"
     ids = [o.id for o in p.objects()]
     assert len(set(ids)) == 3
     with zipfile.ZipFile(p.file) as z:
