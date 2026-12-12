@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from conftest import write_project
 
-from anycubic_mcp import archive, build
+from anycubic_mcp import archive, editing
 from anycubic_mcp.errors import ToolError
 from anycubic_mcp.mesh import read_meshes, write_stl
 from anycubic_mcp.project import Project, is_project
@@ -252,8 +252,8 @@ def test_turns_the_slicer_made_on_import_are_undone(open_project):
 def test_extras_follow_their_object_when_numbers_shift(open_project, store, tmp_path):
     """The slicer numbers objects in these files by their place in the list, so deleting one moves the others."""
     p = open_project(boxes=((10, 10, 10), (20, 20, 20), (30, 30, 30)))
-    build.set_height_ranges(p, p.objects()[2], [{"min_z": 5, "max_z": 10, "settings": {"wall_loops": 5}}])
-    build.set_ears(p, p.objects()[2], 0, [{"position": [100, 100], "radius": 4}])
+    editing.set_height_ranges(p, p.objects()[2], [{"min_z": 5, "max_z": 10, "settings": {"wall_loops": 5}}])
+    editing.set_ears(p, p.objects()[2], 0, [{"position": [100, 100], "radius": 4}])
     p.delete([0])
     p.write(tmp_path / "out.3mf")
     with zipfile.ZipFile(tmp_path / "out.3mf") as z:
@@ -270,10 +270,10 @@ def test_extras_follow_their_object_when_numbers_shift(open_project, store, tmp_
 def test_undo_gives_back_every_kind_of_edit(open_project):
     p = open_project()
     before = [p.describe(), p.settings.config["layer_height"], p.filaments_on(0)]
-    build.add_primitive(p, "cube", [5, 5, 5], None, 0, [20, 20])
+    editing.add_primitive(p, "cube", [5, 5, 5], None, 0, [20, 20])
     p.settings.write({"layer_height": 0.12}, None)
     p.touch()
-    build.add_plate(p, "two")
+    editing.add_plate(p, "two")
     for _ in range(3):
         p.undo()
     assert [p.describe(), p.settings.config["layer_height"], p.filaments_on(0)] == before

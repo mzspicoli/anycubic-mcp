@@ -26,9 +26,9 @@ from lxml import etree
 
 from . import archive
 from .errors import ToolError
-from .extras import Extras
 from .mesh import Mesh, open_edges, read_meshes
 from .settings import Settings
+from .sidecars import Extras
 
 MODEL = "3D/3dmodel.model"
 MODEL_RELS = "3D/_rels/3dmodel.model.rels"
