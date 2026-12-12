@@ -471,3 +471,36 @@ def test_undo_and_redo(cube, tmp_path):
         assert (await b.slice())[0]["instances"] == 4
 
     bench(cube, tmp_path, steps)
+
+
+def test_analysis_agrees_with_the_slicer(cube, tmp_path):
+    async def steps(call, b):
+        await call("object_add_primitive", shape="cone", size=[60, 21], position=[130, 130])
+        await call("object_delete", objects=[0])
+        await call("object_transform", object=0, rotate=[180, 0, 0])
+        await call("object_cut", object=0, z=5, keep="upper")  # a foot to stand on
+        found = await call("object_analyze", object=0)
+        assert [row["area_cm2"] > 0 for row in found["overhangs"]] == [False, False, True]
+        await call("settings_set", values={"enable_support": True, "support_type": "normal(auto)"})
+        for threshold, expected in ((30, False), (45, True)):
+            await call("settings_set", values={"support_threshold_angle": threshold})
+            lines = {m.type for m in moves((await b.slice())[1])}
+            assert ("Support" in lines) is expected, threshold
+
+    bench(cube, tmp_path, steps)
+
+
+def test_wall_thinner_than_a_line_is_not_printed(cube, tmp_path):
+    async def steps(call, b):
+        await call("object_add_primitive", shape="cube", size=[60, 0.3, 10], position=[130, 60])
+        assert [r["percent"] for r in (await call("object_analyze", object=1))["thin"]] == [100, 100]
+        refusal = await call.refused("plate_slice", plates=0)  # nothing of the wall would be printed
+        assert "refused" in refusal
+        await call("object_add_primitive", shape="cube", size=[60, 1.2, 10], position=[130, 100])
+        await call("object_assemble", objects=[1, 2])
+        assert [r["percent"] for r in (await call("object_analyze", object=1))["thin"]] == [20, 20]
+        printed = [m for m in moves((await b.slice())[1]) if m.type == "Outer wall"]
+        assert not [m for m in printed if m.y < 70]
+        assert [m for m in printed if 90 < m.y < 110]
+
+    bench(cube, tmp_path, steps)

@@ -33,7 +33,8 @@ settings_get -> edit -> plate_slice -> plate_slice_stats -> project_export.
 Edits: settings_set and preset_select for the whole project (settings_set with object or part for one of them),
 object_* for models, part_* for what is inside one, plate_* for plates, filament_* for colours. undo takes back
 the last one. plate_compare slices setting variants and leaves the project as it is. plate_preview shows the
-models or the sliced lines as a picture: use it to check a placement or a cut.
+models or the sliced lines as a picture: use it to check a placement or a cut. object_analyze finds overhangs and
+walls too thin to print.
 Slow calls reply {"status": "running", "job": "j1"}: poll app_wait with that job, never repeat the call.
 Objects, parts, instances and plates are 0-based, filament slots and layers 1-based. Lengths are mm, paths
 absolute. Any edit makes the last slice stale. Check not_applied in the slice reply: it lists settings the slicer

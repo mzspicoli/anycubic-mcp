@@ -96,13 +96,14 @@ To get a newer version later, add `--refresh` after `uvx` once.
 
 ## Tools
 
-There are 50. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
+There are 51. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
 
 | | |
 |---|---|
 | Files | `project_open`, `project_import` (STL, OBJ, STEP), `project_export` (G-code, `.gcode.3mf`, `.3mf`, STL) |
 | Placing things | `object_list`, `object_transform`, `object_arrange`, `object_auto_orient`, `object_clone`, `object_delete`, `object_mirror`, `object_rename`, `object_set_printable` |
 | Changing shapes | `object_cut`, `object_split`, `object_assemble`, `object_simplify`, `object_add_primitive` |
+| Checking a model | `object_analyze` (overhangs, walls too thin to print, loose pieces) |
 | Holes, modifiers, support blockers | `part_add`, `part_change_type`, `part_delete`, `part_boolean` |
 | Settings | `settings_list`, `settings_get`, `settings_set`, `preset_list`, `preset_select` |
 | Per height | `object_set_height_ranges`, `object_set_variable_layer_height`, `plate_set_custom_gcode` (pauses, colour changes) |
@@ -114,6 +115,24 @@ There are 50. The names follow the MCP server built into OrcaSlicer, so if you k
 
 [docs/parity.md](docs/parity.md) goes through OrcaSlicer's list one tool at a time and says what is missing here.
 
+## Extra: a skill for finding the best settings
+
+[skills/optimize-print](skills/optimize-print) teaches Claude to prepare a print: ask what the part is for, look for
+overhangs and thin walls, slice a few variants, and show what each one costs. On a test plate with two lumpy stones it
+went from 5h to 2h 45m with lightning infill and 0.28 mm layers.
+
+It's optional, the server works without it. It comes with a [table of measured
+changes](skills/optimize-print/references/settings.md) that may be worth a look anyway (gyroid was the slowest infill on
+every shape I tried).
+
+To install it in Claude Code:
+
+```bash
+git clone --depth 1 https://github.com/mzspicoli/anycubic-mcp /tmp/anycubic-mcp && mkdir -p ~/.claude/skills && cp -R /tmp/anycubic-mcp/skills/optimize-print ~/.claude/skills/
+```
+
+Then type `/optimize-print` or just ask for a faster print.
+
 ## What has been tested
 
 Everything was developed on one machine: macOS on Apple Silicon, Anycubic Slicer Next 2.0.0.3, presets for the Kobra X
@@ -122,7 +141,7 @@ with a 0.4 mm nozzle.
 | | |
 |---|---|
 | Tools that edit the model | Each has a test that slices the result with the real slicer and looks for the change in the G-code: is the hole there, did the wall count go up, does the pause sit at the right height |
-| Automated tests | 107. 23 of them need the slicer installed, so GitHub runs the other 84, on Linux and macOS |
+| Automated tests | 117. 25 of them need the slicer installed, so GitHub runs the other 92, on Linux and macOS |
 | A large model | A 4.9 million triangle project: opened, changed, compared, sliced, cut, simplified and exported |
 | Exported projects | Opened in the app without trouble, with the changed settings marked as modified |
 | Time per line type | Compared with the app's own table for a nine-hour print. Walls and infill were within 6%; supports were 14% off and gap infill 20% |

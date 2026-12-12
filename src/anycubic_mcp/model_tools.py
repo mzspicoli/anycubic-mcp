@@ -6,7 +6,7 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict  # pydantic refuses the one in typing on Python 3.11
 
-from . import build, gcode
+from . import analysis, build, gcode
 from .app import InstanceIndex, ObjectIndex, ObjectIndexes, PartIndex, PlateIndex, Slot, session, tool
 from .errors import ToolError
 from .project import filament_of
@@ -61,6 +61,20 @@ def redo() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------- objects
+@tool(read_only=True)
+def object_analyze(object: ObjectIndex, instance: InstanceIndex = 0) -> dict[str, Any]:
+    """What the shape of an object, as it stands on the bed, says about printing it. overhangs: area facing down
+    with a slope below 15, 30 and 45 degrees from the bed and the heights where it is. The slicer's
+    support_threshold_angle is measured the same way, so a higher one means more support; ceilings that could be
+    bridged are counted. thin: percent of the horizontal sections narrower than one and than two wall lines, and
+    the worst height. bed_contact_cm2, pieces that do not touch, and whether the mesh is closed. Negative parts
+    are taken out first. Thin floors and roofs are not looked for. Some seconds for millions of triangles."""
+    s = session()
+    with s.lock:
+        p = s.current()
+        return {"object": object, "instance": instance} | analysis.analyze(p, p.object(object), instance)
+
+
 @tool(idempotent=True)
 def object_rename(object: ObjectIndex, name: str, part: PartIndex | None = None) -> dict[str, Any]:
     """Rename an object, or with part one of its parts."""
