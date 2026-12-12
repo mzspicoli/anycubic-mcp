@@ -440,7 +440,7 @@ class Project:
                     "size": _round(b[1] - b[0]),
                     "position": _round([*((b[0] + b[1])[:2] / 2 - shift), b[0, 2]]),
                 }
-                if inst.plate is not None and self.outside_bed(b, inst.plate):
+                if inst.plate is None or self.outside_bed(b, inst.plate):
                     entry["outside_bed"] = True
                 row["instances"].append(entry)
             row |= self.extras.describe(obj.id)

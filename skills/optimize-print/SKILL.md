@@ -1,6 +1,6 @@
 ---
 name: optimize-print
-description: Find the best trade between print time, filament, strength and looks for a 3D model, by slicing real variants with the anycubic-mcp server. Use when someone wants to optimise or prepare a 3D print, cut its print time, pick slicer settings, or find out why a print takes so long, for a 3MF, STL, OBJ or STEP file and an Anycubic printer.
+description: Find the best trade between print time, filament, strength and looks for a 3D model, by slicing real variants with the anycubic-mcp server. Use when someone wants to optimise or prepare a 3D print, cut its print time, pick slicer settings, or find out why a print takes so long, for a 3MF, STL or OBJ file and an Anycubic printer.
 ---
 
 # Optimise a print
@@ -22,7 +22,7 @@ already answers them.
 
 ## 2. Look
 
-1. `project_open` for a 3MF project. `project_import` for STL, OBJ or STEP: it needs the printer, so ask which one
+1. `project_open` for a 3MF project. `project_import` for STL or OBJ: it needs the printer, so ask which one
    if `app_state` shows none selected in the app. Check `sizes_mm`; a part 25.4 or 1000 times off was drawn in
    inches or metres.
 2. `object_analyze` for each different object. What to do with the answer:

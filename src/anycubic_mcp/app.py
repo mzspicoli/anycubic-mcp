@@ -28,7 +28,7 @@ from .slicer import Slicer
 INSTRUCTIONS = """\
 Edits, slices and compares Anycubic Slicer Next projects through the slicer's command line, without its window.
 One project is open at a time. The file it came from is never changed: project_export writes a new one.
-Workflow: project_open (a .3mf project) or project_import (STL/OBJ/STEP, or a plain 3MF) -> object_list,
+Workflow: project_open (a .3mf project) or project_import (STL/OBJ, or a plain 3MF) -> object_list,
 settings_get -> edit -> plate_slice -> plate_slice_stats -> project_export.
 Edits: settings_set and preset_select for the whole project (settings_set with object or part for one of them),
 object_* for models, part_* for what is inside one, plate_* for plates, filament_* for colours. undo takes back
@@ -99,6 +99,9 @@ class Session:
         project = self.current()
         project.plate_shift(plate)
         done = self.slices.get(plate)
+        busy = [j.id for j in self.jobs.running() if j.kind == "plate_slice"]
+        if busy and (not done or done.revision != project.revision):
+            raise ToolError(f"Still slicing ({busy[-1]}). Wait for it with app_wait, then ask again.")
         if not done:
             raise ToolError(f"Plate {plate} is not sliced. Call plate_slice first.")
         if done.revision != project.revision:
@@ -181,6 +184,11 @@ def input_file(path: str, allowed: set[str]) -> Path:
     file = Path(path).expanduser()
     if not file.is_absolute():
         raise ToolError(f"Give an absolute path, not '{path}'.")
+    if file.suffix.lower() in {".step", ".stp"} and ".stl" in allowed:
+        raise ToolError(
+            f"{file.name}: the slicer's command line cannot read STEP. Open it in the app and save the project, "
+            "or export it as STL from there or from your CAD program."
+        )
     if file.suffix.lower() not in allowed:
         raise ToolError(f"{file.name}: expected {', '.join(sorted(allowed))}")
     if not file.is_file():

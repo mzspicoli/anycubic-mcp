@@ -205,3 +205,15 @@ def primitive(shape: str, size: list[float] | None = None, steps: int = 96) -> M
     i, j = around.ravel(), across.ravel()
     a, b, c, d = at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)
     return Mesh(vertices, np.vstack([np.column_stack([a, b, c]), np.column_stack([a, c, d])]))
+
+
+def section_width(mesh: Mesh, z: float) -> float:
+    """The smaller side of the box around the mesh's cross-section at height z."""
+    a = mesh.vertices[mesh.triangles].reshape(-1, 3)
+    b = mesh.vertices[np.roll(mesh.triangles, -1, axis=1)].reshape(-1, 3)
+    cut = (a[:, 2] - z) * (b[:, 2] - z) < 0
+    if not cut.any():
+        return 0.0
+    a, b = a[cut], b[cut]
+    points = a + (b - a) * ((z - a[:, 2]) / (b[:, 2] - a[:, 2]))[:, None]
+    return float(np.ptp(points[:, :2], axis=0).min())

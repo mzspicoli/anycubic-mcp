@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import shutil
 import signal
-import statistics
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -41,12 +40,12 @@ from .app import (
 from .editing import plate_settings
 from .errors import ToolError
 from .jobs import Job
-from .mesh import write_stl
+from .mesh import section_width, write_stl
 from .project import Project, is_project
 from .settings import Settings, same
-from .slicer import free_space, slice_warnings
+from .slicer import NoReason, free_space, slice_warnings
 
-MODEL_FILES = {".stl", ".3mf", ".obj", ".step", ".stp"}
+MODEL_FILES = {".stl", ".3mf", ".obj"}
 WAIT = 20.0
 MAX_VARIANTS = 12
 TREE_NOTE = (
@@ -131,11 +130,11 @@ def project_import(
     discard_changes: Discard = False,
     wait_s: Seconds = WAIT,
 ) -> dict[str, Any]:
-    """Add models (STL, OBJ, STEP, or the objects of a 3MF) to a plate of the open project. With no project
+    """Add models (STL, OBJ, or the objects of a 3MF) to a plate of the open project. With no project
     open, or with new_project, start a project from them: printer is a preset name from preset_list (default:
-    the one selected in the app), process and filament default to that printer's. STL, OBJ and STEP keep the
+    the one selected in the app), process and filament default to that printer's. STL and OBJ keep the
     orientation of the file; sizes_mm gives each object's size. New models land where the slicer puts them,
-    possibly over others: object_arrange afterwards."""
+    possibly over others: object_arrange afterwards. outside_bed names those that do not fit."""
     s = session()
     files = [input_file(p, MODEL_FILES) for p in paths]
     if not files:
@@ -202,7 +201,10 @@ def project_import(
             added = added or [o.index for o in s.project.objects()]
             rows = [o for o in s.project.describe() if o["index"] in added]
             sizes = {o["index"]: o["instances"][0]["size"] for o in rows if o["instances"]}
-            return {"added": added, "sizes_mm": sizes, **scene(s.project)}
+            reply = {"added": added, "sizes_mm": sizes}
+            if outside := [o["index"] for o in rows if any("outside_bed" in i for i in o["instances"])]:
+                reply["outside_bed"] = outside
+            return reply | scene(s.project)
 
     return s.jobs.reply(s.jobs.start("project_import", work), wait_s)
 
@@ -494,7 +496,8 @@ def preset_select(
     preset_changes: Literal["transfer", "discard"] | None = None,
 ) -> dict[str, Any]:
     """Switch the project to a preset by its exact name. A printer also brings its default process and filament
-    where the current ones do not fit it, and objects keep their place relative to the bed's centre. When
+    where the current ones do not fit it, and objects keep their place relative to the bed's centre; with several plates, only a printer with a bed
+    of the same size is taken. When
     settings differ from the current preset, preset_changes says whether to keep or drop them."""
     s = session()
     with s.lock:
@@ -507,7 +510,9 @@ def preset_select(
         if (low != new_low).any() or (size != new_size).any():
             if len(p.plates) > 1:
                 p.settings.config = backup
-                raise ToolError("This project has several plates, and that printer's bed has another size.")
+                raise ToolError(
+                    "This project has several plates, and that printer's bed has another size. Switch it in the app, or in a project with one plate."
+                )
             p.recentre(new_low + new_size / 2 - low - size / 2)
             reply["note"] = "The bed changed size. Check object_list for outside_bed."
         p.touch()
@@ -610,6 +615,25 @@ def _explain(warning: str, settings: Settings) -> str:
     )
 
 
+def _reason(project: Project, plate: int, settings: Settings) -> str:
+    """Why the slicer may have given up on a plate without a word: an object that stands on a point."""
+    height = float(settings.config.get("initial_layer_print_height", 0.2))
+    thin = []
+    for obj in project.objects():
+        if not any(i.plate == plate and i.printable for i in obj.instances):
+            continue
+        meshes = project.placed_meshes(obj, plate)
+        low = min((m.vertices[:, 2].min() for m in meshes), default=0.0)
+        if meshes and max(section_width(m, low + height / 2) for m in meshes) < 0.4:
+            thin.append(f"'{obj.name}'")
+    if not thin:
+        return "Try the objects one at a time to find the one it stops at."
+    return (
+        f"Likely cause: {', '.join(thin)} touches the bed in a spot narrower than a line, which leaves the first "
+        "layer empty. Turn it, cut its bottom flat or enable supports."
+    )
+
+
 def _tree_supports(settings: Settings) -> bool:
     config = settings.config
     return config.get("enable_support") == "1" and str(config.get("support_type", "")).startswith("tree")
@@ -661,7 +685,11 @@ def plate_slice(
             for done, plate in enumerate(numbers):
                 job.progress = f"plate {plate} ({done + 1} of {len(numbers)})"
                 out = folder / f"plate{plate}"
-                retried = s.slicer.slice(folder / "input.3mf", out, plate, job, True, timeout_s)
+                try:
+                    retried = s.slicer.slice(folder / "input.3mf", out, plate, job, True, timeout_s)
+                except NoReason as exc:
+                    with s.lock:
+                        raise ToolError(f"Plate {plate}: {exc} {_reason(p, plate, views[plate])}") from None
                 file = out / f"plate_{plate + 1}.gcode"
                 result = {"plate": plate} | _read_slice(file, views[plate], expected[plate])
                 if warnings := slice_warnings(out / "sliced.gcode.3mf", plate):
@@ -704,7 +732,7 @@ def plate_slice_stats(
     limit: Limit = 100,
 ) -> dict[str, Any]:
     """Numbers of a plate's up-to-date slice. The summary is the slicer's own. features (default): seconds, share,
-    length and grams per line type; layers: Z and seconds per layer, paged. Those seconds are worked out from the
+    length and grams per line type, with the filament purged at colour changes under "Filament change"; layers: Z and seconds per layer, paged. Those seconds are worked out from the
     moves and scaled to add up to time_s: against the app's table, the large types are within 6% and small ones
     made of many short lines within 20%. Some seconds on a large G-code file."""
     s = session()
@@ -715,10 +743,7 @@ def plate_slice_stats(
         reply = dict(done.result)
         wanted = include if include is not None else ["features"]
         if "features" in wanted:
-            reply["features"] = [
-                row | {"filament_g": round(done.result["filament_g"] * row["filament_pct"] / 100, 2)}
-                for row in done.breakdown["features"]
-            ]
+            reply["features"] = done.breakdown["features"]
         if "layers" in wanted:
             reply["layer_times"] = page(done.breakdown["layers"], offset, limit)
         if not done.breakdown["scaled_to_slicer_time"]:
@@ -790,7 +815,7 @@ def plate_compare(
     """Slice a plate with several sets of settings and compare time, filament and layers side by side, leaving
     the project as it is: {"thick": {"layer_height": 0.2}, "light": {"layer_height": 0.2, "wall_loops": 2}}. Each
     set is applied over the current settings, which are sliced too as "current". A variant that fails does not
-    stop the others. repeats (1 to 5) slices each several times and reports medians with their range: use it with
+    stop the others. repeats (1 to 5) slices each several times and reports the middle one with the range: use it with
     tree supports, where equal runs differ by about 3%. Keep one with settings_set."""
     s = session()
     if not 1 <= len(variants) <= MAX_VARIANTS:
@@ -839,6 +864,9 @@ def plate_compare(
                     out / f"plate_{plate + 1}.gcode", _on_plate(plans[number][2], own), expected
                 )
                 return result | ({"crashes_retried": retried} if retried else {})
+            except NoReason as exc:
+                with s.lock:
+                    return ToolError(f"{exc} {_reason(p, plate, plans[number][2])}")
             except ToolError as exc:
                 return exc
             finally:
@@ -879,7 +907,6 @@ def _row(name: str, values: dict[str, Any], runs: list[Any]) -> dict[str, Any]:
     row |= middle
     if len(runs) > 1:
         row["runs"] = len(good)
-        row["filament_g"] = round(statistics.median(r["filament_g"] for r in good), 2)
         row["time_s_range"] = [min(r["time_s"] for r in good), max(r["time_s"] for r in good)]
         row["filament_g_range"] = [min(r["filament_g"] for r in good), max(r["filament_g"] for r in good)]
     if len(good) < len(runs):

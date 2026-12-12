@@ -103,7 +103,7 @@ There are 51. The names follow the MCP server built into OrcaSlicer, so if you k
 
 | | |
 |---|---|
-| Files | `project_open`, `project_import` (STL, OBJ, STEP), `project_export` (G-code, `.gcode.3mf`, `.3mf`, STL) |
+| Files | `project_open`, `project_import` (STL, OBJ, 3MF), `project_export` (G-code, `.gcode.3mf`, `.3mf`, STL) |
 | Placing things | `object_list`, `object_transform`, `object_arrange`, `object_auto_orient`, `object_clone`, `object_delete`, `object_mirror`, `object_rename`, `object_set_printable` |
 | Changing shapes | `object_cut`, `object_split`, `object_assemble`, `object_simplify`, `object_add_primitive` |
 | Checking a model | `object_analyze` (overhangs, walls too thin to print, loose pieces) |
@@ -139,8 +139,8 @@ Every tool that changes the model has a test that slices the result with the rea
 G-code. The tests that don't need the slicer also run on GitHub, on Linux and macOS. The largest project I tried has 4.9
 million triangles. Exported projects open in the app, with the changed settings marked as modified.
 
-Not tested yet: Windows, other printers (apart from slicing for a Kobra S1), STEP and OBJ files from real CAD programs,
-and an actual print. Open the result in the app and look at it before you send it to your printer.
+Not tested yet: Windows, other printers (apart from slicing for a Kobra S1), OBJ files from real CAD programs, and an
+actual print. Open the result in the app and look at it before you send it to your printer.
 
 If you try it somewhere else, [tell me how it went](https://github.com/mzspicoli/anycubic-mcp/issues), even if everything
 worked.
@@ -160,6 +160,7 @@ G-code you add yourself goes into the print as written, and nobody checks it.
   unexpectedly" message. The app you have open is fine.
 - Tree supports also make times vary by 2 to 3% between identical runs. `plate_compare` has `repeats` for that.
 - There is no painting, text or SVG. Paint already in a project is kept, except on parts you cut, join or simplify.
+- STEP files don't work: the slicer's command line can't read them. Export an STL from the app or your CAD program.
 - PLA and PETG can't share a plate. The slicer refuses the mix.
 - An exported `.3mf` keeps the thumbnail the app saved last. G-code has none.
 - The time per line type is an estimate. Against the app's own table, walls and infill were within 6%, supports 14% off.
