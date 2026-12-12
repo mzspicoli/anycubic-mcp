@@ -484,14 +484,22 @@ class Project:
                     boxes.append((inst, b, b[1, :2] - b[0, :2]))
         if not boxes:
             raise ToolError(f"Plate {plate} has no printable objects.")
-        layout = None
-        for margin in (5.0, 1.0, 0.0):
-            for turn in (False, True) if rotate else (False,):
-                layout = layout or _pack([b[2] for b in boxes], size - 2 * margin, spacing, turn)
+
+        def pack(gap: float) -> list | None:
+            for margin in (5.0, 1.0, 0.0):
+                for turn in (False, True) if rotate else (False,):
+                    if layout := _pack([b[2] for b in boxes], size - 2 * margin, gap, turn):
+                        return layout
+            return None
+
+        layout = pack(spacing)
         if layout is None:
+            # The slicer's own arrange leaves about 2 mm, so do not suggest less than that.
+            closer = next((gap for gap in (5, 4, 3, 2) if gap < spacing and pack(gap)), None)
+            hint = f"They fit with spacing {closer}." if closer else "Remove some or scale them."
             raise ToolError(
                 f"The {len(boxes)} objects do not fit on plate {plate} with {spacing:g} mm between them. "
-                "Nothing was moved. Remove some, lower the spacing or scale them."
+                f"Nothing was moved. {hint}"
             )
         used = np.max([np.array(p) + s for p, s, _ in layout], axis=0)
         start = corner + (size - used) / 2

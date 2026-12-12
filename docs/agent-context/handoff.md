@@ -6,7 +6,7 @@ Updated 2026-12-12.
 
 - Version 0.1.0 works over stdio with 22 tools. Nothing is published: no GitHub repository, no PyPI package, no
   licence file.
-- 74 tests pass, 6 of them end to end with the installed slicer on macOS.
+- 75 tests pass, 6 of them end to end with the installed slicer on macOS.
 - Checked by hand with a real project of 4.9 million triangles:
 
 | Configuration | Time | Filament | Layers |
