@@ -1,0 +1,438 @@
+{
+ "slicer": "2.0.0.3",
+ "settings": {
+  "bottom_surface_pattern": {
+   "values": [
+    "alignedrectilinear",
+    "archimedeanchords",
+    "concentric",
+    "hilbertcurve",
+    "monotonic",
+    "monotonicline",
+    "octagramspiral",
+    "rectilinear"
+   ],
+   "fallback": "monotonic",
+   "aliases": {
+    "zig-zag": "rectilinear"
+   }
+  },
+  "brim_type": {
+   "values": [
+    "auto_brim",
+    "brim_ears",
+    "inner_only",
+    "no_brim",
+    "outer_and_inner",
+    "outer_only",
+    "painted"
+   ],
+   "fallback": "auto_brim"
+  },
+  "counterbore_hole_bridging": {
+   "values": [
+    "none",
+    "partiallybridge",
+    "sacrificiallayer"
+   ],
+   "fallback": "none"
+  },
+  "curr_bed_type": {
+   "values": [
+    "Cool Plate",
+    "Default Plate",
+    "Engineering Plate",
+    "High Temp Plate",
+    "Supertack Plate",
+    "Textured Cool Plate",
+    "Textured PEI Plate"
+   ],
+   "fallback": "Textured PEI Plate"
+  },
+  "dont_filter_internal_bridges": {
+   "values": [
+    "disabled",
+    "limited"
+   ],
+   "fallback": "disabled"
+  },
+  "draft_shield": {
+   "values": [
+    "disabled",
+    "enabled"
+   ],
+   "fallback": "disabled"
+  },
+  "enable_extra_bridge_layer": {
+   "values": [
+    "apply_to_all",
+    "disabled",
+    "external_bridge_only",
+    "internal_bridge_only"
+   ],
+   "fallback": "disabled"
+  },
+  "ensure_vertical_shell_thickness": {
+   "values": [
+    "ensure_all",
+    "ensure_critical_only",
+    "ensure_moderate",
+    "none"
+   ],
+   "fallback": "ensure_all"
+  },
+  "filament_retract_lift_enforce": {
+   "values": [
+    "All Surfaces",
+    "Bottom Only",
+    "Top Only",
+    "Top and Bottom"
+   ],
+   "fallback": "All Surfaces"
+  },
+  "filament_z_hop_types": {
+   "values": [
+    "Auto Lift",
+    "Normal Lift",
+    "Slope Lift",
+    "Spiral Lift"
+   ],
+   "fallback": "Slope Lift"
+  },
+  "fuzzy_skin": {
+   "values": [
+    "all",
+    "allwalls",
+    "disabled_fuzzy",
+    "external",
+    "hole",
+    "none"
+   ],
+   "fallback": "none"
+  },
+  "fuzzy_skin_mode": {
+   "values": [
+    "combined",
+    "displacement",
+    "extrusion"
+   ],
+   "fallback": "displacement"
+  },
+  "fuzzy_skin_noise_type": {
+   "values": [
+    "billow",
+    "classic",
+    "perlin",
+    "ridgedmulti",
+    "ripple",
+    "voronoi"
+   ],
+   "fallback": "classic"
+  },
+  "gap_fill_target": {
+   "values": [
+    "everywhere",
+    "nowhere",
+    "topbottom"
+   ],
+   "fallback": "nowhere"
+  },
+  "internal_solid_infill_pattern": {
+   "values": [
+    "alignedrectilinear",
+    "archimedeanchords",
+    "concentric",
+    "hilbertcurve",
+    "monotonic",
+    "monotonicline",
+    "octagramspiral",
+    "rectilinear"
+   ],
+   "fallback": "monotonic",
+   "aliases": {
+    "zig-zag": "rectilinear"
+   }
+  },
+  "ironing_pattern": {
+   "values": [
+    "3dhoneycomb",
+    "adaptivecubic",
+    "alignedrectilinear",
+    "archimedeanchords",
+    "concentric",
+    "crosshatch",
+    "crosszag",
+    "cubic",
+    "grid",
+    "gyroid",
+    "hilbertcurve",
+    "honeycomb",
+    "lateral-honeycomb",
+    "lateral-lattice",
+    "lightning",
+    "line",
+    "lockedzag",
+    "monotonic",
+    "monotonicline",
+    "octagramspiral",
+    "quartercubic",
+    "rectilinear",
+    "supportcubic",
+    "tpmsd",
+    "tpmsfk",
+    "tri-hexagon",
+    "triangles",
+    "zigzag"
+   ],
+   "fallback": "rectilinear"
+  },
+  "ironing_type": {
+   "values": [
+    "no ironing",
+    "solid",
+    "top",
+    "topmost"
+   ],
+   "fallback": "no ironing"
+  },
+  "nozzle_type": {
+   "values": [
+    "brass",
+    "hardened_steel",
+    "stainless_steel",
+    "undefine"
+   ],
+   "fallback": "undefine"
+  },
+  "print_order": {
+   "values": [
+    "as_obj_list",
+    "default"
+   ],
+   "fallback": "default"
+  },
+  "print_sequence": {
+   "values": [
+    "by layer",
+    "by object"
+   ],
+   "fallback": "by layer"
+  },
+  "retract_lift_enforce": {
+   "values": [
+    "All Surfaces",
+    "Bottom Only",
+    "Top Only",
+    "Top and Bottom"
+   ],
+   "fallback": "All Surfaces"
+  },
+  "seam_position": {
+   "values": [
+    "aligned",
+    "aligned_back",
+    "back",
+    "nearest",
+    "random"
+   ],
+   "fallback": "aligned"
+  },
+  "seam_slope_type": {
+   "values": [
+    "all",
+    "external",
+    "none"
+   ],
+   "fallback": "none"
+  },
+  "skirt_type": {
+   "values": [
+    "combined",
+    "perobject"
+   ],
+   "fallback": "combined"
+  },
+  "slicing_mode": {
+   "values": [
+    "close_holes",
+    "even_odd",
+    "regular"
+   ],
+   "fallback": "regular"
+  },
+  "sparse_infill_pattern": {
+   "values": [
+    "3dhoneycomb",
+    "adaptivecubic",
+    "alignedrectilinear",
+    "archimedeanchords",
+    "concentric",
+    "crosshatch",
+    "crosszag",
+    "cubic",
+    "grid",
+    "gyroid",
+    "hilbertcurve",
+    "honeycomb",
+    "lateral-honeycomb",
+    "lateral-lattice",
+    "lightning",
+    "line",
+    "lockedzag",
+    "octagramspiral",
+    "quartercubic",
+    "rectilinear",
+    "supportcubic",
+    "tpmsd",
+    "tpmsfk",
+    "tri-hexagon",
+    "triangles",
+    "zigzag"
+   ],
+   "fallback": "crosshatch",
+   "aliases": {
+    "zig-zag": "zigzag"
+   }
+  },
+  "support_base_pattern": {
+   "values": [
+    "default",
+    "hollow",
+    "honeycomb",
+    "lightning",
+    "rectilinear",
+    "rectilinear-grid"
+   ],
+   "fallback": "default",
+   "aliases": {
+    "none": "hollow"
+   }
+  },
+  "support_interface_pattern": {
+   "values": [
+    "auto",
+    "concentric",
+    "grid",
+    "rectilinear",
+    "rectilinear_interlaced"
+   ],
+   "fallback": "auto"
+  },
+  "support_ironing_pattern": {
+   "values": [
+    "3dhoneycomb",
+    "adaptivecubic",
+    "alignedrectilinear",
+    "archimedeanchords",
+    "concentric",
+    "crosshatch",
+    "crosszag",
+    "cubic",
+    "grid",
+    "gyroid",
+    "hilbertcurve",
+    "honeycomb",
+    "lateral-honeycomb",
+    "lateral-lattice",
+    "lightning",
+    "line",
+    "lockedzag",
+    "monotonic",
+    "monotonicline",
+    "octagramspiral",
+    "quartercubic",
+    "rectilinear",
+    "supportcubic",
+    "tpmsd",
+    "tpmsfk",
+    "tri-hexagon",
+    "triangles",
+    "zigzag"
+   ],
+   "fallback": "rectilinear"
+  },
+  "support_style": {
+   "values": [
+    "default",
+    "grid",
+    "organic",
+    "snug",
+    "tree_hybrid",
+    "tree_slim",
+    "tree_strong"
+   ],
+   "fallback": "default"
+  },
+  "support_type": {
+   "values": [
+    "normal(auto)",
+    "normal(manual)",
+    "tree(auto)",
+    "tree(manual)"
+   ],
+   "fallback": "normal(auto)"
+  },
+  "top_surface_pattern": {
+   "values": [
+    "alignedrectilinear",
+    "archimedeanchords",
+    "concentric",
+    "hilbertcurve",
+    "monotonic",
+    "monotonicline",
+    "octagramspiral",
+    "rectilinear"
+   ],
+   "fallback": "monotonicline",
+   "aliases": {
+    "zig-zag": "rectilinear"
+   }
+  },
+  "wall_direction": {
+   "values": [
+    "ccw",
+    "cw"
+   ],
+   "fallback": "ccw"
+  },
+  "wall_generator": {
+   "values": [
+    "arachne",
+    "classic"
+   ],
+   "fallback": "arachne"
+  },
+  "wall_sequence": {
+   "values": [
+    "inner wall/outer wall",
+    "inner-outer-inner wall",
+    "outer wall/inner wall"
+   ],
+   "fallback": "inner wall/outer wall"
+  },
+  "wipe_tower_type": {
+   "values": [
+    "type1",
+    "type2"
+   ],
+   "fallback": "type2"
+  },
+  "wipe_tower_wall_type": {
+   "values": [
+    "cone",
+    "rectangle",
+    "rib"
+   ],
+   "fallback": "rib"
+  },
+  "z_hop_types": {
+   "values": [
+    "Auto Lift",
+    "Normal Lift",
+    "Slope Lift",
+    "Spiral Lift"
+   ],
+   "fallback": "Slope Lift"
+  }
+ }
+}

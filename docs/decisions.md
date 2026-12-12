@@ -28,6 +28,24 @@ agent, so such projects are not sliced and `post_process` cannot be set.
 `anycubic-slicer-mcp` is taken on PyPI, and three GitHub repositories use it. On this date
 `anycubic-3mf-mcp` was free on PyPI and no GitHub repository had it.
 
+## 2026-12-12: Manifold for cutting, joining and simplifying
+
+[manifold3d](https://github.com/elalish/manifold) (Apache-2.0) gives closed results from closed meshes, has wheels
+for every platform and needs only numpy. It is the one dependency added for the modelling tools.
+
+## 2026-12-12: pictures drawn here
+
+A window capture needs the app open and the screen recording permission of macOS, and shows whatever the window
+shows. Drawing with numpy works without either, for any layer, and can be tested. Clients with computer use can
+photograph the app's window themselves.
+
+## 2026-12-12: what was taken from the mcp-builder and mcp-audit skills, and what was not
+
+Taken: arguments a tool does not know are refused, limits in the schemas, `idempotentHint`, `next_offset` in lists,
+raw protocol tests, ten evaluation questions. Not taken: a service prefix in tool names (they follow OrcaSlicer's on
+purpose, and clients add the server's name) and replies in Markdown (one JSON form is enough). Findings:
+[agent-context/audit-findings.md](agent-context/audit-findings.md).
+
 ## Open: licence
 
 Proposed: MIT, as in the neighbouring projects. Nothing was copied from OrcaSlicer (AGPL-3.0) or from the
@@ -48,4 +66,4 @@ Looked at on 2026-12-12.
 What this project adds: it edits an existing 3MF **project** and keeps the rest of it (the first one slices a
 3MF with presets in place of the project's settings), object overrides, edits to the scene, jobs for slices of
 minutes, a retry after a crash, checks for what the slicer ignores in silence, and repeats for its random
-variation. What the first one has and this one lacks: previews, printing, calibration and Windows testing.
+variation. What the first one has and this one lacks: printing, calibration and Windows testing.

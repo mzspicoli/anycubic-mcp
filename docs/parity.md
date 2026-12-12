@@ -12,7 +12,7 @@ Classes:
 - **(c)** needs the window: not possible here
 - **–** outside the purpose of this server
 
-"Done" means the tool exists here. "Partly" names what is missing. "Not yet" is feasible but not built, and
+"Done" means the tool exists here and a test with the installed slicer proves it. "Partly" names what is missing. "Not yet" is feasible but not built, and
 unproven until somebody builds it.
 
 ## Application and jobs
@@ -27,7 +27,7 @@ unproven until somebody builds it.
 | `action_list`, `action_run` | c | – |
 | `preferences_get`, `preferences_set` | – | The app's own configuration is never written |
 | `tool_list`, `tool_describe`, `tool_call` | – | Every tool is listed directly |
-| `undo`, `redo` | b | Not yet. `settings_set` with null returns to the preset |
+| `undo`, `redo` | b | Done: the last 50 changes of the project |
 
 ## Project
 
@@ -44,32 +44,38 @@ unproven until somebody builds it.
 
 | OrcaSlicer tool | Class | Here |
 |---|---|---|
-| `object_list` | b | Partly: no mesh errors, paint, height ranges or screen rectangles |
-| `object_transform` | b | Done for instances, not for parts. Not moved between plates |
+| `object_list` | b | Done: parts, overrides, height ranges, ears, open edges. No paint or screen rectangles |
+| `object_transform` | b | Done for instances, also to another plate. Not for parts |
 | `object_clone` | b | Done |
 | `object_delete` | b | Partly: whole objects, not instances or parts |
 | `object_arrange` | b | Partly: rows of bounding boxes on one plate. The command line's own arrange (a) nests better, but re-exports every mesh and re-centres it |
 | `object_auto_orient` | a | Done, with the slicer's algorithm |
 | `object_set_printable` | b | Done for objects, not for single instances |
-| `object_rename`, `object_center`, `object_drop`, `object_mirror`, `object_scale_to_fit`, `object_set_instances`, `object_separate_instances`, `object_order` | b | Not yet. Centring, dropping and fitting are calls of `object_transform` |
-| `object_set_height_ranges`, `object_set_variable_layer_height`, `object_set_brim_ears` | b | Not yet: the project stores them in files of their own |
-| `object_assemble`, `object_split`, `object_reload_from_disk` | b | Not yet: mesh work in Python |
-| `object_fix`, `object_simplify`, `object_cut`, `part_boolean` | – | Better done in a mesh tool before importing |
-| `object_add_primitive` | b | Not yet. Import an STL |
+| `object_rename`, `object_mirror` | b | Done |
+| `object_center`, `object_drop`, `object_scale_to_fit` | b | Calls of `object_transform` |
+| `object_set_instances`, `object_separate_instances`, `object_order` | b | Not yet. `object_clone` makes separate objects |
+| `object_set_height_ranges`, `object_set_variable_layer_height`, `object_set_brim_ears` | b | Done. Layer heights: adaptive, custom or reset; no smoothing. Ears print only with `brim_type` `painted` |
+| `object_assemble`, `object_split` | b | Done: split into objects or parts |
+| `object_reload_from_disk` | b | Not yet |
+| `object_simplify`, `object_cut`, `part_boolean` | b | Done, with the Manifold library. Closed meshes only; cuts have no connectors, and paint on the parts involved is lost |
+| `object_fix` | – | Better done in a mesh tool before importing |
+| `object_add_primitive` | b | Done: cube, cylinder, sphere, cone, disc, torus |
 | `object_add_text`, `object_add_svg`, `object_add_handy_model` | c | – |
 | `object_lay_on_face`, `object_measure`, `object_paint`, `gizmo_pick_file` | c | –. `object_auto_orient` or `rotate` cover part of the first |
 | `object_select`, `object_set_auto_drop` | c | –. Selections exist only in the window; `drop_to_bed` is an argument here |
-| `part_add`, `part_change_type`, `part_replace` | b | Not yet: modifiers and support blockers are parts with another type |
+| `part_add`, `part_change_type` | b | Done: part, negative, modifier, support blocker and enforcer, from a basic shape. Also `part_delete` |
+| `part_replace` | b | Not yet, nor a part from a file |
 
 ## Plates and slicing
 
 | OrcaSlicer tool | Class | Here |
 |---|---|---|
-| `plate_list` | b | Partly: no plate overrides or layer G-code |
+| `plate_list` | b | Done |
 | `plate_slice` | a | Done, as a background job. Also reports settings the slicer ignored and objects it dropped |
-| `plate_slice_stats` | b | Partly: summary, line types and layers. No grams per line type or per object |
+| `plate_slice_stats` | b | Done: summary, line types with grams, layers. No grams per object |
 | `plate_select` | c | –. Tools take the plate as an argument |
-| `plate_add`, `plate_delete`, `plate_duplicate`, `plate_rename`, `plate_lock`, `plate_get_settings`, `plate_set_settings`, `plate_set_custom_gcode` | b | Not yet |
+| `plate_add`, `plate_delete`, `plate_duplicate`, `plate_rename`, `plate_set_settings`, `plate_set_custom_gcode` | b | Done. `plate_get_settings` is part of `plate_list`. Custom G-code: pause, filament change, own lines |
+| `plate_lock` | b | Not yet |
 | `calibration_generate_test` | a + b | Not yet |
 | – | a | **`plate_compare`**: several setting variants side by side. OrcaSlicer has no such tool |
 
@@ -77,29 +83,29 @@ unproven until somebody builds it.
 
 | OrcaSlicer tool | Class | Here |
 |---|---|---|
-| `settings_list`, `settings_get` | b | Partly: values and preset values. No labels, descriptions, units or ranges: they exist only inside the program |
-| `settings_set` | b | Done for the project and for objects. Not for parts or height ranges. Ranges are not checked beforehand; the slicer refuses some values and ignores others |
+| `settings_list`, `settings_get` | b | Partly: values, preset values and, for 38 settings that take a word, the words accepted (measured). No labels, descriptions, units or ranges: they exist only inside the program |
+| `settings_set` | b | Done for the project, objects and parts; height ranges and plates have tools of their own. Wrong words and impossible layer heights are refused beforehand, other ranges by the slicer |
 | `settings_list_pages`, `settings_set_mode` | c | –. Pages exist only in the window; `settings_list` has `query` |
 | `preset_list` | b | Done |
 | `preset_select` | b | Done |
 | `preset_save`, `preset_delete`, `preset_import`, `preset_export` | b | Not built on purpose: they would write to the app's real configuration |
 | `preset_sync`, `preset_migrate_filaments` | c | – |
-| `filament_list` | b | Through `app_state` and `settings_get` (`filament_colour`, `filament_type`) |
-| `filament_set_colour`, `filament_set_flushing` | b | Through `settings_set` with type `project` |
-| `filament_add`, `filament_delete`, `filament_add_mixed`, `filament_edit_mixed` | b | Not yet |
+| `filament_list`, `filament_set_colour`, `filament_add`, `filament_delete` | b | Done. Also `object_set_filament`, for objects and parts |
+| `filament_set_flushing` | b | Through `settings_set` with type `project` (`flush_multiplier`, `flush_volumes_matrix`) |
+| `filament_add_mixed`, `filament_edit_mixed` | b | – |
 | `filament_sync_ams`, `filament_install`, `filament_uninstall`, `printer_install`, `printer_uninstall`, `printer_list_models` | c | –. Every preset on disk can be used, installed in the app or not |
 
 ## Printers
 
 | OrcaSlicer tool | Class | Here |
 |---|---|---|
-| `print_start`, `print_pause`, `print_resume`, `print_stop`, `printer_send`, `printer_status`, `printer_test_host` | – | Left out on purpose. Nothing here talks to a printer |
+| `print_start`, `print_pause`, `print_resume`, `print_stop`, `printer_send`, `printer_status`, `printer_test_host` | – | Left out on purpose: nothing here talks to a printer. What would be possible: [printer-control.md](printer-control.md) |
 
 ## Window, recordings, scripts and plugins
 
 | OrcaSlicer tool | Class | Here |
 |---|---|---|
-| `window_list`, `window_open`, `window_set`, `window_screenshot`, `view_set` | c | –. There is no window, so no pictures of the plate either |
+| `window_list`, `window_open`, `window_set`, `window_screenshot`, `view_set` | c | –. `plate_preview` draws the models and the sliced lines itself |
 | `widget_list`, `widget_click`, `widget_set_value`, `mouse_gesture`, `keyboard_press`, `webview_run_javascript`, `dialog_answer`, `dialog_auto_answer` | c | – |
 | `recording_start`, `recording_stop`, `recording_encode` | c | – |
 | `replay_export`, `replay_run`, `script_run`, `script_list_api`, `script_describe_api` | c | –. They run inside the program |

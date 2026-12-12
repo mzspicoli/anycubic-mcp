@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import sys
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from .errors import ToolError
@@ -39,6 +41,15 @@ class Install:
                 f"Anycubic Slicer Next was not found at {self.binary}. Install it or set ANYCUBIC_SLICER_BIN."
             )
         return self.binary
+
+    @cached_property
+    def version(self) -> str | None:
+        """The slicer's version where it can be read without starting it."""
+        try:
+            info = plistlib.loads((self.binary.parent.parent / "Info.plist").read_bytes())
+            return info.get("CFBundleShortVersionString")
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            return None
 
     def selection(self) -> dict[str, str]:
         """The app's selected printer and active user preset folder. The file also holds account secrets,

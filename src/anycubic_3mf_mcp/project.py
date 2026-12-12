@@ -8,6 +8,7 @@ Transforms follow the 3MF convention: points are row vectors, so p' = p @ linear
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import math
 import posixpath
@@ -15,6 +16,7 @@ import re
 import shutil
 import uuid
 import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,7 +26,8 @@ from lxml import etree
 
 from . import archive
 from .errors import ToolError
-from .mesh import Mesh, read_meshes
+from .extras import Extras
+from .mesh import Mesh, open_edges, read_meshes
 from .settings import Settings
 
 MODEL = "3D/3dmodel.model"
@@ -40,6 +43,17 @@ _SLICE_OUTPUT = re.compile(
 _PARSER = etree.XMLParser(resolve_entities=False, no_network=True, remove_blank_text=False)
 PLATE_GAP = 1.2  # plates sit on a grid whose step is the bed size times this
 MAX_COPIES = 200
+MAX_UNDO = 50
+
+
+@dataclass
+class _State:
+    model: etree._Element
+    model_settings: etree._Element
+    config: dict[str, Any]
+    touched: set[str]
+    extras: Extras
+    revision: int
 
 
 @dataclass
@@ -63,11 +77,37 @@ class Object:
     instances: list[Instance]
 
 
-def _numbers(text: str | None) -> np.ndarray:
+# The slicer's name for what a part is -> the name used here, as in OrcaSlicer's MCP server.
+PART_TYPES = {
+    "normal_part": "part",
+    "negative_part": "negative",
+    "modifier_part": "modifier",
+    "support_blocker": "support_blocker",
+    "support_enforcer": "support_enforcer",
+}
+
+
+@dataclass
+class Part:
+    id: str
+    name: str
+    component: etree._Element
+    settings: etree._Element
+
+    @property
+    def kind(self) -> str:
+        return self.settings.get("subtype", "normal_part")
+
+    @property
+    def transform(self) -> np.ndarray:
+        return numbers(self.component.get("transform"))
+
+
+def numbers(text: str | None) -> np.ndarray:
     return np.array([float(v) for v in (text or "1 0 0 0 1 0 0 0 1 0 0 0").split()]).reshape(4, 3)
 
 
-def _text(matrix: np.ndarray) -> str:
+def matrix_text(matrix: np.ndarray) -> str:
     return " ".join(f"{v + 0.0:.9g}" for v in matrix.ravel())
 
 
@@ -80,8 +120,24 @@ def rotation(degrees: list[float]) -> np.ndarray:
     return rx @ ry @ rz
 
 
-def _metadata(element: etree._Element, key: str) -> etree._Element | None:
+def metadata(element: etree._Element, key: str) -> etree._Element | None:
     return next((m for m in element.findall("metadata") if m.get("key") == key), None)
+
+
+def set_metadata(element: etree._Element, key: str, value: str | None) -> None:
+    entry = metadata(element, key)
+    if value is None:
+        if entry is not None:
+            element.remove(entry)
+    elif entry is not None:
+        entry.set("value", value)
+    else:
+        element.insert(len(element.findall("metadata")), etree.Element("metadata", key=key, value=value))
+
+
+def filament_of(element: etree._Element) -> int:
+    entry = metadata(element, "extruder")
+    return max(1, int(entry.get("value"))) if entry is not None else 1
 
 
 def is_project(path: Path) -> bool:
@@ -113,40 +169,137 @@ class Project:
                 self.model = etree.fromstring(z.read(MODEL), _PARSER)
                 self.model_settings = etree.fromstring(z.read(MODEL_SETTINGS), _PARSER)
                 self.settings = Settings(json.loads(z.read(PROJECT_SETTINGS)), store)
+                self.extras = Extras.read(z, [o.id for o in self.objects()], len(self.plates))
         except (KeyError, ValueError, etree.XMLSyntaxError, zipfile.BadZipFile) as exc:
             raise ToolError(f"{source.name} cannot be read as a slicer project: {exc}") from exc
         self.revision = 0
+        self._revisions = itertools.count(1)
+        self._undo: list[tuple[Any, _State]] = []
+        self._redo: list[_State] = []
+        self.call: Any = None  # edits of one tool call are undone together
         self._meshes: dict[str, dict[str, Mesh]] = {}
         self._points: dict[str, np.ndarray] = {}
+        self._now = self._state()
 
     # ------------------------------------------------------------------ file
-    def write(self, target: Path) -> None:
+    def write(self, target: Path, for_slicer: bool = False) -> None:
+        """Write the project. The slicer's command line crashes on a plate with a name, so a copy made for it
+        leaves the names out."""
         dump = {"xml_declaration": True, "encoding": "UTF-8"}
+        used = {(c.get(f"{PROD}path") or "").lstrip("/") for c in self.model.iter(f"{CORE}component")}
+        with zipfile.ZipFile(self.file) as z:
+            meshes = {n for n in z.namelist() if n.startswith("3D/Objects/")}
+            rels = etree.fromstring(z.read(MODEL_RELS), _PARSER) if MODEL_RELS in z.namelist() else None
+        unused = meshes - used  # of deleted objects
+        model_settings = self.model_settings
+        if for_slicer:
+            model_settings = copy.deepcopy(model_settings)
+            for plate in model_settings.findall("plate"):
+                set_metadata(plate, "plater_name", "")
+        files = {
+            MODEL: etree.tostring(self.model, **dump),
+            MODEL_SETTINGS: etree.tostring(model_settings, **dump),
+            PROJECT_SETTINGS: json.dumps(self.settings.config, indent=4, ensure_ascii=False).encode(),
+        }
+        if unused and rels is not None:
+            for entry in list(rels):
+                if entry.get("Target", "").lstrip("/") in unused:
+                    rels.remove(entry)
+            files[MODEL_RELS] = etree.tostring(rels, **dump)
+        files |= self.extras.files([o.id for o in self.objects()], len(self.plates))
         archive.rewrite(
             self.file,
             target,
-            {
-                MODEL: etree.tostring(self.model, **dump),
-                MODEL_SETTINGS: etree.tostring(self.model_settings, **dump),
-                PROJECT_SETTINGS: json.dumps(self.settings.config, indent=4, ensure_ascii=False).encode(),
-            },
-            lambda name: bool(_SLICE_OUTPUT.match(name)),
+            files,
+            lambda name: bool(_SLICE_OUTPUT.match(name)) or name in unused or name in Extras.NAMES,
         )
 
-    def touch(self) -> None:
-        self.revision += 1
+    def add_members(self, members: dict[str, bytes]) -> None:
+        """Add mesh files to the working copy."""
+        with zipfile.ZipFile(self.file) as z:
+            rels = etree.fromstring(z.read(MODEL_RELS), _PARSER)
+        for member in members:
+            etree.SubElement(
+                rels,
+                f"{{{rels.nsmap[None]}}}Relationship",
+                Target="/" + member,
+                Id="rel-" + uuid.uuid4().hex[:8],
+                Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel",
+            )
+        rels_text = etree.tostring(rels, xml_declaration=True, encoding="UTF-8")
+        archive.rewrite(self.file, self.file, {**members, MODEL_RELS: rels_text})
 
-    def restore_scene(self, model: etree._Element, model_settings: etree._Element, revision: int) -> None:
-        self.model, self.model_settings, self.revision = model, model_settings, revision
-        self._points.clear()  # ids given out since then will be given out again
+    # ------------------------------------------------------------------ history
+    def _state(self) -> _State:
+        return _State(
+            copy.deepcopy(self.model),
+            copy.deepcopy(self.model_settings),
+            copy.deepcopy(self.settings.config),
+            set(self.settings.touched),
+            copy.deepcopy(self.extras),
+            self.revision,
+        )
+
+    def _restore(self, state: _State) -> None:
+        self.model, self.model_settings = copy.deepcopy(state.model), copy.deepcopy(state.model_settings)
+        self.settings.config = copy.deepcopy(state.config)
+        self.settings.touched = set(state.touched)
+        self.extras = copy.deepcopy(state.extras)
+        self.revision = state.revision
+        self._now = state
+        self._points.clear()  # object ids given out since then will be given out again
+
+    def touch(self) -> None:
+        """Note that something changed. Edits of one call make one undo step."""
+        self.revision = next(self._revisions)
+        if self.call is None or not self._undo or self._undo[-1][0] != self.call:
+            self._undo.append((self.call, self._now))
+            del self._undo[:-MAX_UNDO]
+        self._redo.clear()
+        self._now = self._state()
+
+    def forget_history(self) -> None:
+        self._undo.clear()
+        self._redo.clear()
+        self._now = self._state()
+
+    @contextmanager
+    def atomic(self):
+        """Make several edits one undo step, and put everything back when one of them fails."""
+        state, undo, redo, call = self._now, list(self._undo), list(self._redo), self.call
+        self.call = call or object()
+        try:
+            yield
+        except BaseException:
+            self._restore(state)
+            self._undo, self._redo = undo, redo
+            raise
+        finally:
+            self.call = call
+
+    def undo(self) -> None:
+        if not self._undo:
+            raise ToolError("There is nothing to undo.")
+        _, state = self._undo.pop()
+        self._redo.append(self._now)
+        self._restore(state)
+
+    def redo(self) -> None:
+        if not self._redo:
+            raise ToolError("There is nothing to redo.")
+        self._undo.append((None, self._now))
+        self._restore(self._redo.pop())
+
+    def history(self) -> dict[str, int]:
+        return {"undo_depth": len(self._undo), "redo_depth": len(self._redo)}
 
     # ------------------------------------------------------------------ scene
     @property
-    def _resources(self) -> etree._Element:
+    def resources(self) -> etree._Element:
         return self.model.find(f"{CORE}resources")
 
     @property
-    def _build(self) -> etree._Element:
+    def build(self) -> etree._Element:
         return self.model.find(f"{CORE}build")
 
     @property
@@ -157,16 +310,16 @@ class Project:
         where = {}
         for number, plate in enumerate(self.plates):
             for entry in plate.findall("model_instance"):
-                oid, iid = _metadata(entry, "object_id"), _metadata(entry, "instance_id")
+                oid, iid = metadata(entry, "object_id"), metadata(entry, "instance_id")
                 if oid is not None and iid is not None:
                     where[oid.get("value"), int(iid.get("value"))] = number
         items: dict[str, list] = {}
-        for item in self._build:
+        for item in self.build:
             if item.tag == f"{CORE}item":
                 items.setdefault(item.get("objectid"), []).append(item)
         config = {o.get("id"): o for o in self.model_settings.findall("object")}
         result = []
-        for element in self._resources.findall(f"{CORE}object"):
+        for element in self.resources.findall(f"{CORE}object"):
             oid = element.get("id")
             if oid not in items:
                 continue
@@ -174,7 +327,7 @@ class Project:
             if settings is None:
                 settings = etree.Element("object", id=oid)
                 self.model_settings.insert(0, settings)
-            label = _metadata(settings, "name")
+            label = metadata(settings, "name")
             result.append(
                 Object(
                     len(result),
@@ -193,29 +346,40 @@ class Project:
             raise ToolError(f"There is no object {index}; the project has {len(objects)} (0-based).")
         return objects[index]
 
+    def parts(self, obj: Object) -> list[Part]:
+        config = {p.get("id"): p for p in obj.settings.findall("part")}
+        result = []
+        for component in obj.element.iterfind(f"{CORE}components/{CORE}component"):
+            part_id = component.get("objectid")
+            settings = config.get(part_id)
+            if settings is None:
+                settings = etree.SubElement(obj.settings, "part", id=part_id, subtype="normal_part")
+            label = metadata(settings, "name")
+            name = label.get("value") if label is not None else obj.name
+            result.append(Part(part_id, name, component, settings))
+        return result
+
+    def part(self, obj: Object, index: int) -> Part:
+        parts = self.parts(obj)
+        if not 0 <= index < len(parts):
+            raise ToolError(f"'{obj.name}' has {len(parts)} part(s); there is no {index} (0-based).")
+        return parts[index]
+
+    def mesh(self, part: Part) -> Mesh:
+        member = (part.component.get(f"{PROD}path") or "").lstrip("/")
+        if member not in self._meshes:
+            try:
+                with zipfile.ZipFile(self.file) as z:
+                    self._meshes[member] = read_meshes(z.read(member))
+            except KeyError as exc:
+                raise ToolError(f"The mesh of '{part.name}' is missing from the project.") from exc
+        if part.id not in self._meshes[member]:
+            raise ToolError(f"The mesh of '{part.name}' is missing from the project.")
+        return self._meshes[member][part.id]
+
     def _part_meshes(self, obj: Object) -> list[tuple[str, np.ndarray, Mesh]]:
         """(subtype, transform, mesh) of every part of an object."""
-        kinds = {p.get("id"): p.get("subtype", "normal_part") for p in obj.settings.findall("part")}
-        parts = []
-        for component in obj.element.iterfind(f"{CORE}components/{CORE}component"):
-            member = (component.get(f"{PROD}path") or "").lstrip("/")
-            if member not in self._meshes:
-                try:
-                    with zipfile.ZipFile(self.file) as z:
-                        self._meshes[member] = read_meshes(z.read(member))
-                except KeyError as exc:
-                    raise ToolError(f"The mesh of '{obj.name}' is missing from the project.") from exc
-            part = component.get("objectid")
-            if part not in self._meshes[member]:
-                raise ToolError(f"The mesh of '{obj.name}' is missing from the project.")
-            parts.append(
-                (
-                    kinds.get(part, "normal_part"),
-                    _numbers(component.get("transform")),
-                    self._meshes[member][part],
-                )
-            )
-        return parts
+        return [(p.kind, p.transform, self.mesh(p)) for p in self.parts(obj)]
 
     def points(self, obj: Object) -> np.ndarray:
         """Vertices of the printed parts of an object, before its instances place them."""
@@ -231,7 +395,7 @@ class Project:
         return self._points[obj.id]
 
     def bounds(self, obj: Object, instance: Instance) -> np.ndarray:
-        t = _numbers(instance.item.get("transform"))
+        t = numbers(instance.item.get("transform"))
         placed = self.points(obj) @ t[:3] + t[3]
         return np.array([placed.min(axis=0), placed.max(axis=0)])
 
@@ -279,42 +443,54 @@ class Project:
                 if inst.plate is not None and self.outside_bed(b, inst.plate):
                     entry["outside_bed"] = True
                 row["instances"].append(entry)
-            if detail:
-                parts = self._part_meshes(obj)
-                row["parts"] = [
-                    {
-                        "type": kind,
-                        "triangles": len(mesh.triangles),
-                        "volume_cm3": round(abs(_volume(mesh) * np.linalg.det(t[:3])) / 1000, 3),
-                    }
-                    for kind, t, mesh in parts
-                ]
+            row |= self.extras.describe(obj.id)
+            if self.settings.slots > 1:
+                row["filament"] = filament_of(obj.settings)
+            parts = self.parts(obj)
+            if detail or len(parts) > 1:
+                row["parts"] = []
+                for n, part in enumerate(parts):
+                    entry = {"index": n, "name": part.name, "type": PART_TYPES.get(part.kind, part.kind)}
+                    if own := self.overrides(part.settings):
+                        entry["overrides"] = own
+                    if metadata(part.settings, "extruder") is not None:
+                        entry["filament"] = filament_of(part.settings)
+                    if detail:
+                        mesh = self.mesh(part)
+                        volume = abs(signed_volume(mesh) * np.linalg.det(part.transform[:3]))
+                        entry["triangles"] = len(mesh.triangles)
+                        entry["volume_cm3"] = round(float(volume) / 1000, 3)
+                        entry["open_edges"] = open_edges(mesh)
+                    row["parts"].append(entry)
             rows.append(row)
         return rows
 
     def object_overrides(self, obj: Object) -> dict[str, str]:
+        return self.overrides(obj.settings)
+
+    def overrides(self, element: etree._Element) -> dict[str, str]:
+        """Process settings an object or a part has of its own."""
         return {
             m.get("key"): m.get("value")
-            for m in obj.settings.findall("metadata")
+            for m in element.findall("metadata")
             if self.settings.kind_of(m.get("key")) == "process"
         }
 
-    def set_object_overrides(self, obj: Object, values: dict[str, Any]) -> dict[str, str | None]:
+    def check_overrides(self, values: dict[str, Any]) -> dict[str, str | None]:
         clean = {}
         for key, value in values.items():
             if self.settings.kind_of(key) != "process":
                 raise ToolError(f"'{key}' is not a process setting, so an object cannot override it.")
             clean[key] = None if value is None else self.settings.check(key, value)
+        return clean
+
+    def set_object_overrides(self, obj: Object, values: dict[str, Any]) -> dict[str, str | None]:
+        return self.set_overrides(obj.settings, values)
+
+    def set_overrides(self, element: etree._Element, values: dict[str, Any]) -> dict[str, str | None]:
+        clean = self.check_overrides(values)
         for key, value in clean.items():
-            entry = _metadata(obj.settings, key)
-            if value is None:
-                if entry is not None:
-                    obj.settings.remove(entry)
-            elif entry is not None:
-                entry.set("value", value)
-            else:
-                position = len(obj.settings.findall("metadata"))
-                obj.settings.insert(position, etree.Element("metadata", key=key, value=value))
+            set_metadata(element, key, value)
         self.touch()
         return clean
 
@@ -337,9 +513,9 @@ class Project:
             raise ToolError("Give translate or position, not both.")
         if scale is not None and size is not None:
             raise ToolError("Give scale or size, not both.")
-        inst = self._instance(obj, instance)
+        inst = self.instance(obj, instance)
         before = self.bounds(obj, inst)
-        t = _numbers(inst.item.get("transform"))
+        t = numbers(inst.item.get("transform"))
         linear = t[:3]
         factors = np.linalg.norm(linear, axis=1)
         frame = linear / factors[:, None]  # rows are the object's own axes; keeps any mirroring
@@ -375,9 +551,16 @@ class Project:
         if drop_to_bed:
             bottom = 0.0
         offset = np.array([*(target[:2] - (low + high)[:2] / 2), bottom - low[2]])
-        inst.item.set("transform", _text(np.vstack([linear, offset])))
+        inst.item.set("transform", matrix_text(np.vstack([linear, offset])))
+        self.after_turn(obj, t[:3], linear)
         self.touch()
         return self.describe()[obj.index]
+
+    def after_turn(self, obj: Object, old: np.ndarray, new: np.ndarray) -> None:
+        """Drop what was made for the height and the underside an object no longer has."""
+        if not np.allclose(old[:, 2], new[:, 2], atol=1e-6):
+            self.extras.profiles.pop(obj.id, None)
+            self.extras.ears.pop(obj.id, None)
 
     def _factors_for_size(self, obj: Object, factors: np.ndarray, size) -> np.ndarray:
         cloud = self.points(obj)
@@ -392,27 +575,110 @@ class Project:
             return factors * (wanted[given[0]] / factors[given[0]])
         return np.array([factors[i] if w is None else w for i, w in enumerate(wanted)])
 
-    def _instance(self, obj: Object, index: int) -> Instance:
+    def instance(self, obj: Object, index: int) -> Instance:
         if not 0 <= index < len(obj.instances):
             raise ToolError(f"'{obj.name}' has {len(obj.instances)} instance(s); there is no {index}.")
         return obj.instances[index]
 
-    def _next_id(self) -> int:
-        ids = [int(e.get("id")) for e in self._resources.findall(f"{CORE}object")]
+    def next_id(self) -> int:
+        ids = [int(e.get("id")) for e in self.resources.findall(f"{CORE}object")]
         ids += [int(e.get("objectid")) for e in self.model.iter(f"{CORE}component")]
         return max(ids, default=0) + 1
 
-    def _add_to_plate(self, plate: int, object_id: str) -> None:
+    def add_to_plate(self, plate: int, object_id: str, instance: int = 0) -> None:
         taken = [
             int(m.get("value")) for m in self.model_settings.iter("metadata") if m.get("key") == "identify_id"
         ]
         entry = etree.SubElement(self.plates[plate], "model_instance")
         for key, value in (
             ("object_id", object_id),
-            ("instance_id", "0"),
+            ("instance_id", str(instance)),
             ("identify_id", str(max(taken, default=0) + 1)),
         ):
             etree.SubElement(entry, "metadata", key=key, value=value)
+
+    def move_to_plate(self, obj: Object, instance: int, plate: int) -> None:
+        """Assign an instance to another plate, at the same place on it."""
+        inst = self.instance(obj, instance)
+        shift = self.plate_shift(plate)
+        if inst.plate is not None:
+            shift = shift - self.plate_shift(inst.plate)
+            for entry in self.plates[inst.plate].findall("model_instance"):
+                if (metadata(entry, "object_id").get("value"), metadata(entry, "instance_id").get("value")) == (
+                    obj.id, str(instance),
+                ):  # fmt: skip
+                    entry.getparent().remove(entry)
+        self.add_to_plate(plate, obj.id, instance)
+        t = numbers(inst.item.get("transform"))
+        t[3, :2] += shift
+        inst.item.set("transform", matrix_text(t))
+        self.touch()
+
+    def filaments_on(self, plate: int) -> set[int]:
+        """Filament slots the solid parts on a plate print with."""
+        return {
+            filament_of(part.settings) if metadata(part.settings, "extruder") is not None
+            else filament_of(obj.settings)
+            for obj in self.objects()
+            if any(i.plate == plate and i.printable for i in obj.instances)
+            for part in self.parts(obj)
+            if part.kind in ("normal_part", "modifier_part")
+        }  # fmt: skip
+
+    def set_filament(self, indices: list[int], slot: int, part: int | None = None) -> None:
+        self.settings.check_slot(slot)
+        chosen = [self.object(i) for i in indices]
+        if part is not None and len(chosen) != 1:
+            raise ToolError("Name one object to set the filament of a part.")
+        for obj in chosen:
+            if part is not None:
+                set_metadata(self.part(obj, part).settings, "extruder", str(slot))
+                continue
+            set_metadata(obj.settings, "extruder", str(slot))
+            for entry in self.parts(obj):  # a part of its own filament would keep it
+                set_metadata(entry.settings, "extruder", None)
+        self.touch()
+
+    def filament_added(self) -> None:
+        self._filament_maps()
+        self.touch()
+
+    def filament_removed(self, slot: int, target: int) -> None:
+        """Renumber what names a filament after a slot is gone; what used it takes `target`."""
+
+        def renumber(number: int) -> int:
+            number = target if number == slot else number
+            return number - 1 if number > slot else number
+
+        for obj in self.objects():
+            for element in (obj.settings, *(q.settings for q in self.parts(obj))):
+                for entry in element.findall("metadata"):
+                    key = entry.get("key")
+                    if key == "extruder" or self.settings.names_filament(key):
+                        entry.set("value", str(renumber(int(entry.get("value")))))
+        for rows in self.extras.ranges.values():
+            for row in rows:
+                for key, value in row.options.items():
+                    if key == "extruder" or self.settings.names_filament(key):
+                        row.options[key] = str(renumber(int(value)))
+        for key, value in self.settings.config.items():
+            if self.settings.names_filament(key) and isinstance(value, str):
+                self.settings.config[key] = str(renumber(int(value)))
+        for codes in self.extras.codes:
+            for code in codes:
+                code.filament = renumber(code.filament)
+        for plate in self.plates:
+            set_metadata(plate, "first_layer_print_sequence", None)
+        self._filament_maps()
+        self.touch()
+
+    def _filament_maps(self) -> None:
+        for plate in self.plates:
+            if metadata(plate, "filament_maps") is not None:
+                set_metadata(plate, "filament_maps", " ".join(["1"] * self.settings.slots))
+
+    def forget_points(self, obj: Object) -> None:
+        self._points.pop(obj.id, None)
 
     def clone(self, indices: list[int], count: int) -> list[int]:
         """Add copies as new objects at the place of the original; returns their indices."""
@@ -422,26 +688,27 @@ class Project:
         for obj in [self.object(i) for i in indices]:
             first = obj.instances[0]
             for n in range(count):
-                new_id = str(self._next_id())
+                new_id = str(self.next_id())
                 element = copy.deepcopy(obj.element)
                 element.set("id", new_id)
                 for node in (element, *element.iter(f"{CORE}component")):
                     if node.get(f"{PROD}UUID"):
                         node.set(f"{PROD}UUID", str(uuid.uuid4()))
-                self._resources.append(element)
+                self.resources.append(element)
                 item = copy.deepcopy(first.item)
                 item.set("objectid", new_id)
                 if item.get(f"{PROD}UUID"):
                     item.set(f"{PROD}UUID", str(uuid.uuid4()))
-                self._build.append(item)
+                self.build.append(item)
                 settings = copy.deepcopy(obj.settings)
                 settings.set("id", new_id)
-                label = _metadata(settings, "name")
+                label = metadata(settings, "name")
                 if label is not None:
                     label.set("value", f"{obj.name} ({n + 2})")
                 self.model_settings.insert(len(self.model_settings.findall("object")), settings)
                 if first.plate is not None:
-                    self._add_to_plate(first.plate, new_id)
+                    self.add_to_plate(first.plate, new_id)
+                self.extras.copy_object(obj.id, new_id)
                 added.append(new_id)
         self.touch()
         return [o.index for o in self.objects() if o.id in added]
@@ -450,13 +717,14 @@ class Project:
         doomed = [self.object(i) for i in sorted(set(indices))]
         ids = {o.id for o in doomed}
         for obj in doomed:
-            self._resources.remove(obj.element)
+            self.resources.remove(obj.element)
             obj.settings.getparent().remove(obj.settings)
             for inst in obj.instances:
-                self._build.remove(inst.item)
+                self.build.remove(inst.item)
             self._points.pop(obj.id, None)
+            self.extras.drop_object(obj.id)
         for entry in list(self.model_settings.iter("model_instance")):
-            if _metadata(entry, "object_id").get("value") in ids:
+            if metadata(entry, "object_id").get("value") in ids:
                 entry.getparent().remove(entry)
         for entry in list(self.model_settings.iter("assemble_item")):
             if entry.get("object_id") in ids:
@@ -504,14 +772,14 @@ class Project:
         used = np.max([np.array(p) + s for p, s, _ in layout], axis=0)
         start = corner + (size - used) / 2
         for (inst, b, _), (place, footprint, turned) in zip(boxes, layout, strict=True):
-            t = _numbers(inst.item.get("transform"))
+            t = numbers(inst.item.get("transform"))
             centre = (b[0] + b[1]) / 2
             if turned:
                 quarter = np.round(rotation([0, 0, 90]))
                 t[:3] = t[:3] @ quarter
                 t[3] = (t[3] - centre) @ quarter + centre
             t[3, :2] += start + np.array(place) + np.array(footprint) / 2 - centre[:2]
-            inst.item.set("transform", _text(t))
+            inst.item.set("transform", matrix_text(t))
         self.touch()
         return len(boxes)
 
@@ -520,9 +788,9 @@ class Project:
         result = {}
         for obj in self.objects():
             component = obj.element.find(f"{CORE}components/{CORE}component")
-            first = _numbers(component.get("transform"))[:3]
+            first = numbers(component.get("transform"))[:3]
             for inst in obj.instances:
-                result[obj.index, inst.index] = first @ _numbers(inst.item.get("transform"))[:3]
+                result[obj.index, inst.index] = first @ numbers(inst.item.get("transform"))[:3]
         return result
 
     def apply_orientations(self, wanted: dict[tuple[int, int], np.ndarray], indices: list[int]) -> list[int]:
@@ -536,26 +804,46 @@ class Project:
                 if np.allclose(turn, np.eye(3), atol=1e-6):
                     continue
                 centre = self.bounds(obj, inst).mean(axis=0)
-                linear = _numbers(inst.item.get("transform"))[:3] @ turn
+                old = numbers(inst.item.get("transform"))[:3]
+                linear = old @ turn
+                self.after_turn(obj, old, linear)
                 cloud = self.points(obj) @ linear
                 low, high = cloud.min(axis=0), cloud.max(axis=0)
                 offset = [*(centre[:2] - (low + high)[:2] / 2), -low[2]]
-                inst.item.set("transform", _text(np.vstack([linear, offset])))
+                inst.item.set("transform", matrix_text(np.vstack([linear, offset])))
                 turned.append(obj.index)
         if turned:
             self.touch()
         return sorted(set(turned))
 
+    def unturn(self) -> bool:
+        """Undo the turns about Z the slicer gives models it arranges. Returns whether there were any."""
+        turned = False
+        for obj in self.objects():
+            for inst in obj.instances:
+                t = numbers(inst.item.get("transform"))
+                if np.allclose(t[:3], np.eye(3), atol=1e-9):
+                    continue
+                if np.allclose(t[:3] @ t[:3].T, np.eye(3), atol=1e-6) and abs(t[2, 2] - 1) < 1e-6:
+                    centre = self.bounds(obj, inst).mean(axis=0)
+                    cloud = self.points(obj)
+                    middle = (cloud.min(axis=0) + cloud.max(axis=0)) / 2
+                    t = np.vstack([np.eye(3), [*(centre[:2] - middle[:2]), t[3, 2]]])
+                    inst.item.set("transform", matrix_text(t))
+                    turned = True
+        self.forget_history()  # only a project just made by an import comes here
+        return turned
+
     def recentre(self, shift: np.ndarray) -> None:
-        for item in self._build.iter(f"{CORE}item"):
-            t = _numbers(item.get("transform"))
+        for item in self.build.iter(f"{CORE}item"):
+            t = numbers(item.get("transform"))
             t[3, :2] += shift
-            item.set("transform", _text(t))
+            item.set("transform", matrix_text(t))
 
     def merge(self, other: Project, plate: int) -> list[int]:
         """Add another project's objects to a plate; returns their indices."""
         self.plate_shift(plate)  # refuses an unknown plate
-        base = self._next_id()
+        base = self.next_id()
         new_members, added, renamed = {}, [], {}
         with zipfile.ZipFile(other.file) as z:
             for obj in other.objects():
@@ -583,39 +871,30 @@ class Project:
                 for node in (element, *element.iter(f"{CORE}component")):
                     if node.get(f"{PROD}UUID"):
                         node.set(f"{PROD}UUID", str(uuid.uuid4()))
-                self._resources.append(element)
+                self.resources.append(element)
                 self.model_settings.insert(len(self.model_settings.findall("object")), settings)
                 item = copy.deepcopy(obj.instances[0].item)
                 item.set("objectid", element.get("id"))
                 if item.get(f"{PROD}UUID"):
                     item.set(f"{PROD}UUID", str(uuid.uuid4()))
-                t = _numbers(item.get("transform"))
+                t = numbers(item.get("transform"))
                 t[3, :2] += self.plate_shift(plate)
-                item.set("transform", _text(t))
-                self._build.append(item)
-                self._add_to_plate(plate, element.get("id"))
+                item.set("transform", matrix_text(t))
+                self.build.append(item)
+                self.add_to_plate(plate, element.get("id"))
+                self.extras.copy_object(obj.id, element.get("id"), other.extras)
                 added.append(element.get("id"))
-        with zipfile.ZipFile(self.file) as z:
-            rels = etree.fromstring(z.read(MODEL_RELS), _PARSER)
-        space = rels.nsmap[None]
-        for member in new_members:
-            etree.SubElement(
-                rels,
-                f"{{{space}}}Relationship",
-                Target="/" + member,
-                Id="rel-" + uuid.uuid4().hex[:8],
-                Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel",
-            )
-        new_members[MODEL_RELS] = etree.tostring(rels, xml_declaration=True, encoding="UTF-8")
-        archive.rewrite(self.file, self.file, new_members)
+        self.add_members(new_members)
         self.touch()
         return [o.index for o in self.objects() if o.id in added]
 
-    def placed_meshes(self, obj: Object) -> list[Mesh]:
-        """Printed parts of every instance of an object, in plate coordinates."""
+    def placed_meshes(self, obj: Object, plate: int | None = None) -> list[Mesh]:
+        """Printed parts of an object's instances, on one plate or all, in plate coordinates."""
         meshes = []
         for inst in obj.instances:
-            t = _numbers(inst.item.get("transform"))
+            if plate is not None and inst.plate != plate:
+                continue
+            t = numbers(inst.item.get("transform"))
             if inst.plate is not None:
                 t[3, :2] -= self.plate_shift(inst.plate)
             for kind, part, mesh in self._part_meshes(obj):
@@ -638,7 +917,7 @@ def _round(values) -> list[float]:
     return [round(float(v), 3) + 0.0 for v in values]
 
 
-def _volume(mesh: Mesh) -> float:
+def signed_volume(mesh: Mesh) -> float:
     a, b, c = (mesh.vertices[mesh.triangles[:, i]] for i in range(3))
     return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
 

@@ -6,7 +6,7 @@ import time
 import pytest
 from conftest import write_presets, write_project
 
-from anycubic_3mf_mcp import server
+from anycubic_3mf_mcp import app, server
 from anycubic_3mf_mcp.errors import ToolError
 from anycubic_3mf_mcp.slicer import crashed, explain
 
@@ -52,8 +52,8 @@ def fake(tmp_path, monkeypatch):
     binary = tmp_path / "fake-slicer"
     binary.write_text(FAKE.format(python=sys.executable, state=str(tmp_path / "runs"), mode=str(mode)))
     binary.chmod(0o755)
-    session = server.Session(type(install)(binary, install.profiles, install.data_dir))
-    monkeypatch.setattr(server, "_session", session)
+    session = app.Session(type(install)(binary, install.profiles, install.data_dir))
+    monkeypatch.setattr(app, "_session", session)
     server.project_open(str(write_project(tmp_path / "in.3mf")))
     server.object_arrange()
     yield mode
@@ -179,3 +179,44 @@ def test_exit_codes():
     assert explain(
         "[a] [trace]  Initializing\n[x] [error]   calc_exclude_triangles:Unable\nrun found error, exit"
     ) == ("no message")
+
+
+def test_objects_off_the_bed_in_height_are_refused(fake):
+    server.object_transform(0, position=[60, 60, -0.01], drop_to_bed=False)
+    with pytest.raises(ToolError, match="Partly below the bed: box 0"):
+        server.plate_slice()
+    server.object_transform(0, position=[60, 60, 5], drop_to_bed=False)
+    server.plate_slice()  # the other object still stands on the bed
+    server.object_transform(1, position=[120, 120, 5], drop_to_bed=False)
+    with pytest.raises(ToolError, match="Nothing on plate 0 touches the bed"):
+        server.plate_slice()
+
+
+def test_preview(fake, tmp_path):
+    picture, reply = server.plate_preview(path=str(tmp_path / "p.png"))
+    assert picture.data == (tmp_path / "p.png").read_bytes()
+    assert picture.data.startswith(b"\x89PNG")
+    assert reply["colours"] == {"0: box 0": "#4C8DD6", "1: box 1": "#E08A3C"}
+    with pytest.raises(ToolError, match="exists"):
+        server.plate_preview(path=str(tmp_path / "p.png"))
+    with pytest.raises(ToolError, match="not sliced"):
+        server.plate_preview(show="slice")
+
+
+def test_pages(fake):
+    first = server.settings_list("process", limit=2)
+    assert (len(first["items"]), first["next_offset"]) == (2, 2)
+    last = server.settings_list("process", offset=first["total"] - 1)
+    assert len(last["items"]) == 1
+    assert "next_offset" not in last
+
+
+def test_a_suggested_preset_fits_the_printer(fake):
+    with pytest.raises(ToolError) as error:
+        server.preset_select("filament", "PLA")
+    assert "PLA @A" in str(error.value) and "PLA @B" not in str(error.value)
+
+
+def test_first_layer_temperature_is_named(fake):
+    notes = server.settings_set({"nozzle_temperature": 210})["notes"]
+    assert any("keeps 230" in n and "nozzle_temperature_initial_layer" in n for n in notes), notes

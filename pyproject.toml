@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "MCP server that edits, slices and compares Anycubic Slicer Next 3MF projects through the slicer's command line"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["mcp>=2.3,<3", "numpy>=1.26", "lxml>=5"]
+dependencies = [
+    "mcp>=2.3,<3",
+    "numpy>=1.26",
+    "lxml>=5",
+    "manifold3d>=3.2",
+]
 
 [project.scripts]
 anycubic-3mf-mcp = "anycubic_3mf_mcp.server:main"

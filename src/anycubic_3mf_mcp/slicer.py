@@ -37,8 +37,13 @@ def explain(log: str) -> str:
     lines = []
     for line in log.splitlines():
         text = re.sub(r"^(\[[^\]]*\]\s*)+", "", line).strip()
+        text = re.sub(r"^plate \d+'s got error( when validate)?: ", "", text)
         if text and text not in lines and not any(n in line for n in _NOISE):
             lines.append(text)
+    # Settings the slicer cannot take are listed as "key: reason", before or after a line that says so.
+    faults = [t for t in lines if re.match(r"[a-z][a-z0-9_]+: ", t)]
+    if faults and any(t.startswith("Param values in 3mf/config error") for t in lines):
+        return " | ".join(faults[:4])[:800]
     errors = [t for t in lines if re.search(r"error|fail|exceed|cannot|unable|invalid", t, re.IGNORECASE)]
     return " | ".join((errors or lines)[-4:])[:800] or "no message"
 

@@ -1,34 +1,50 @@
-"""The MCP server: one open project, edited in memory and sliced from snapshots."""
+"""The tools for projects, settings, slicing and comparing. Those that edit the model are in model_tools."""
 
 from __future__ import annotations
 
-import atexit
 import copy
-import os
 import shutil
 import signal
 import statistics
-import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
-from functools import wraps
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-import anyio.to_thread
-from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
+from mcp.server.mcpserver import Image
+from pydantic import Field
 
-from . import __version__, archive, gcode
+from . import __version__, archive, gcode, render
+from .app import (
+    AbsolutePath,
+    Discard,
+    InstanceIndex,
+    Limit,
+    ObjectIndex,
+    ObjectIndexes,
+    Offset,
+    Overwrite,
+    PartIndex,
+    PlateIndex,
+    PlateSlice,
+    Seconds,
+    Slot,
+    input_file,
+    mcp,
+    output_file,
+    page,
+    scene,
+    session,
+    stop,
+    tool,
+)
+from .build import plate_settings
 from .errors import ToolError
-from .install import Install
-from .jobs import Job, Jobs
+from .jobs import Job
 from .mesh import write_stl
-from .presets import PresetStore
 from .project import Project, is_project
 from .settings import Settings, same
-from .slicer import Slicer, free_space, slice_warnings
+from .slicer import free_space, slice_warnings
 
 MODEL_FILES = {".stl", ".3mf", ".obj", ".step", ".stp"}
 WAIT = 20.0
@@ -37,150 +53,6 @@ TREE_NOTE = (
     "Tree supports are not deterministic in this slicer: the same project gave times and weights about 3% "
     "apart between runs. Treat smaller differences as noise, or use repeats in plate_compare."
 )
-
-INSTRUCTIONS = """\
-Edits, slices and compares Anycubic Slicer Next projects through the slicer's command line, without its window.
-One project is open at a time. The file it came from is never changed: project_export writes a new one.
-Workflow: project_open (a .3mf project) or project_import (STL/OBJ/STEP, or a plain 3MF) -> object_list,
-settings_get -> settings_set, preset_select, object_* -> plate_slice -> plate_slice_stats -> project_export.
-plate_compare slices several setting variants and leaves the project as it is.
-Slow calls reply {"status": "running", "job": "j1"}: poll app_wait with that job, never repeat the call.
-Objects, instances and plates are 0-based, filament slots 1-based. Paths are absolute. Any edit makes the last
-slice stale. Check not_applied in the slice reply: the slicer silently ignores values it does not know.
-Nothing here talks to a printer."""
-
-
-@dataclass
-class PlateSlice:
-    revision: int
-    gcode: Path
-    sliced: Path
-    result: dict[str, Any]
-    breakdown: dict[str, Any] | None = None
-
-
-@dataclass
-class Session:
-    install: Install = field(default_factory=Install.locate)
-
-    def __post_init__(self) -> None:
-        self.store = PresetStore(self.install)
-        self.slicer = Slicer(self.install, self.store, max(1, int(os.environ.get("ANYCUBIC_MCP_JOBS", "2"))))
-        self.jobs = Jobs()
-        self.lock = threading.RLock()
-        self.root = Path(tempfile.mkdtemp(prefix="anycubic-3mf-mcp-"))
-        self.project: Project | None = None
-        self.saved_revision = 0
-        self.slices: dict[int, PlateSlice] = {}
-        self.compared: Path | None = None
-
-    def close(self) -> None:
-        for job in self.jobs.running():
-            job.cancel.set()
-        for job in self.jobs.running():
-            job.done.wait(5)
-        shutil.rmtree(self.root, ignore_errors=True)
-
-    def folder(self, prefix: str) -> Path:
-        return Path(tempfile.mkdtemp(prefix=f"{prefix}-", dir=self.root))
-
-    def current(self) -> Project:
-        if self.project is None:
-            raise ToolError("No project is open. Use project_open or project_import.")
-        return self.project
-
-    def adopt(self, project: Project, saved: bool) -> None:
-        self.project = project
-        self.saved_revision = project.revision if saved else -1
-        for old in self.slices.values():
-            shutil.rmtree(old.gcode.parent, ignore_errors=True)
-        self.slices = {}
-
-    def check_unsaved(self, discard: bool) -> None:
-        if self.project and self.project.revision != self.saved_revision and not discard:
-            raise ToolError(
-                f"'{self.project.name}' has changes that were not exported as 3mf. Export it with "
-                "project_export, or pass discard_changes: true."
-            )
-
-    def slice_of(self, plate: int) -> PlateSlice:
-        project = self.current()
-        project.plate_shift(plate)
-        done = self.slices.get(plate)
-        if not done:
-            raise ToolError(f"Plate {plate} is not sliced. Call plate_slice first.")
-        if done.revision != project.revision:
-            raise ToolError(f"The project changed after plate {plate} was sliced. Call plate_slice again.")
-        return done
-
-
-_session: Session | None = None
-_session_lock = threading.Lock()
-
-
-def session() -> Session:
-    global _session
-    with _session_lock:
-        if _session is None:
-            _session = Session()
-            atexit.register(_session.close)
-        return _session
-
-
-mcp = MCPServer("anycubic-3mf", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING")
-
-
-def tool(read_only: bool = False, destructive: bool = False):
-    """Register a tool that runs in a worker thread, so a slow one never holds up the connection."""
-
-    def register(fn):
-        @wraps(fn)
-        async def call(**kwargs):
-            return await anyio.to_thread.run_sync(lambda: fn(**kwargs))
-
-        hints = ToolAnnotations(read_only_hint=read_only, destructive_hint=destructive, open_world_hint=False)
-        mcp.tool(annotations=hints)(call)
-        return fn
-
-    return register
-
-
-def _input(path: str, allowed: set[str]) -> Path:
-    file = Path(path).expanduser()
-    if not file.is_absolute():
-        raise ToolError(f"Give an absolute path, not '{path}'.")
-    if file.suffix.lower() not in allowed:
-        raise ToolError(f"{file.name}: expected {', '.join(sorted(allowed))}")
-    if not file.is_file():
-        raise ToolError(f"File not found: {file}")
-    return file
-
-
-def _output(path: str, overwrite: bool) -> Path:
-    file = Path(path).expanduser()
-    if not file.is_absolute():
-        raise ToolError(f"Give an absolute path, not '{path}'.")
-    if not file.parent.is_dir():
-        raise ToolError(f"Folder not found: {file.parent}")
-    if file.is_dir():
-        raise ToolError(f"{file} is a folder.")
-    if file.exists() and not overwrite:
-        raise ToolError(f"{file} exists. Choose another name or pass overwrite: true.")
-    return file
-
-
-def _scene(project: Project) -> dict[str, Any]:
-    s = project.settings
-    return {
-        "project": project.name,
-        "path": project.path,
-        "printer": s.preset_name("printer"),
-        "process": s.preset_name("process"),
-        "filaments": [s.preset_name("filament", n) for n in range(1, s.slots + 1)],
-        "modified": {k: m for k in ("process", "filament", "printer") if (m := s.modified(k))},
-        "plates": len(project.plates),
-        "objects": [o.name for o in project.objects()],
-    }
 
 
 # ---------------------------------------------------------------------- app
@@ -200,7 +72,7 @@ def app_state() -> dict[str, Any]:
             "project": None,
         }
         if s.project:
-            state["project"] = _scene(s.project) | {
+            state["project"] = scene(s.project) | {
                 "unsaved_changes": s.project.revision != s.saved_revision,
                 "sliced_plates": [p for p, d in s.slices.items() if d.revision == s.project.revision],
             }
@@ -208,14 +80,14 @@ def app_state() -> dict[str, Any]:
 
 
 @tool(read_only=True)
-def app_wait(job: str, timeout_s: float = 30) -> dict[str, Any]:
+def app_wait(job: str, timeout_s: Seconds = 30) -> dict[str, Any]:
     """Wait for a job, up to timeout_s seconds (max 50), and return its result. On timeout the reply has
     status "running": call it again."""
     s = session()
     return s.jobs.reply(s.jobs.get(job), timeout_s)
 
 
-@tool()
+@tool(idempotent=True)
 def job_cancel(job: str) -> dict[str, Any]:
     """Stop a running job and the slicer processes it started."""
     entry = session().jobs.get(job)
@@ -227,12 +99,12 @@ def job_cancel(job: str) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------- project
 @tool()
-def project_open(path: str, discard_changes: bool = False) -> dict[str, Any]:
+def project_open(path: AbsolutePath, discard_changes: Discard = False) -> dict[str, Any]:
     """Open a .3mf project with the settings it was saved with. The server works on a copy, so the file is
     never changed. A 3MF without slicer settings is refused: project_import takes it. Refused when the open
     project has changes not yet exported, unless discard_changes."""
     s = session()
-    source = _input(path, {".3mf"})
+    source = input_file(path, {".3mf"})
     if not is_project(source):
         raise ToolError(
             f"{source.name} is not a project saved by Anycubic Slicer Next or a related slicer. "
@@ -241,7 +113,7 @@ def project_open(path: str, discard_changes: bool = False) -> dict[str, Any]:
     with s.lock:
         s.check_unsaved(discard_changes)
         s.adopt(Project(source, s.folder("project"), s.store, path=str(source)), saved=True)
-        reply = _scene(s.project)
+        reply = scene(s.project)
         scripts = s.project.settings.config.get("post_process")
         if scripts and any(scripts if isinstance(scripts, list) else [scripts]):
             reply["warning"] = "This project runs a post-processing script, so it will not be sliced here."
@@ -250,21 +122,22 @@ def project_open(path: str, discard_changes: bool = False) -> dict[str, Any]:
 
 @tool()
 def project_import(
-    paths: list[str],
+    paths: list[AbsolutePath],
     printer: str | None = None,
     process: str | None = None,
     filament: str | None = None,
-    plate: int = 0,
+    plate: PlateIndex = 0,
     new_project: bool = False,
-    discard_changes: bool = False,
-    wait_s: float = WAIT,
+    discard_changes: Discard = False,
+    wait_s: Seconds = WAIT,
 ) -> dict[str, Any]:
     """Add models (STL, OBJ, STEP, or the objects of a 3MF) to a plate of the open project. With no project
     open, or with new_project, start a project from them: printer is a preset name from preset_list (default:
-    the one selected in the app), process and filament default to that printer's. New models land where the
-    slicer puts them, possibly over others: object_arrange afterwards."""
+    the one selected in the app), process and filament default to that printer's. STL, OBJ and STEP keep the
+    orientation of the file; sizes_mm gives each object's size. New models land where the slicer puts them,
+    possibly over others: object_arrange afterwards."""
     s = session()
-    files = [_input(p, MODEL_FILES) for p in paths]
+    files = [input_file(p, MODEL_FILES) for p in paths]
     if not files:
         raise ToolError("paths is empty.")
     with s.lock:
@@ -299,7 +172,13 @@ def project_import(
                 raise ToolError("These files are projects already: use project_open.")
             presets = (base_printer, *s.store.defaults(base_printer))
             made = s.slicer.import_models(loose, *presets, s.folder("import"), job)
-            parts.insert(0, Project(made, s.folder("project"), s.store, name=loose[0].stem))
+            project = Project(made, s.folder("project"), s.store, name=loose[0].stem)
+            if not any(f.suffix.lower() == ".3mf" for f in loose) and project.unturn() and len(loose) > 1:
+                try:
+                    project.arrange(0, 6, False)
+                except ToolError:
+                    pass  # they stay where the slicer put them, maybe overlapping
+            parts.insert(0, project)
         with s.lock:
             if s.project is not before or (before and before.revision != revision):
                 raise ToolError(
@@ -316,19 +195,25 @@ def project_import(
                         project.settings.select(kind, name, changes="discard")
                 project.settings.touched.clear()
                 s.adopt(project, saved=False)
-            added = [i for part in parts for i in s.project.merge(part, plate)]
-            return {"added": added or [o.index for o in s.project.objects()], **_scene(s.project)}
+            with s.project.atomic():
+                added = [i for part in parts for i in s.project.merge(part, plate)]
+            if fresh:
+                s.project.forget_history()
+            added = added or [o.index for o in s.project.objects()]
+            rows = [o for o in s.project.describe() if o["index"] in added]
+            sizes = {o["index"]: o["instances"][0]["size"] for o in rows if o["instances"]}
+            return {"added": added, "sizes_mm": sizes, **scene(s.project)}
 
     return s.jobs.reply(s.jobs.start("project_import", work), wait_s)
 
 
 @tool(destructive=True)
 def project_export(
-    path: str,
+    path: AbsolutePath,
     format: Literal["gcode", "sliced_3mf", "3mf", "stl"] | None = None,
-    plate: int = 0,
-    objects: list[int] | None = None,
-    overwrite: bool = False,
+    plate: PlateIndex = 0,
+    objects: ObjectIndexes | None = None,
+    overwrite: Overwrite = False,
 ) -> dict[str, Any]:
     """Write to a new file: gcode or sliced_3mf (.gcode.3mf) of a plate sliced since the last edit, 3mf (the
     project, to open in the app) or stl (the printed parts of all objects, or of those named, as placed).
@@ -345,7 +230,7 @@ def project_export(
     if by_name != kind:
         ending = {"sliced_3mf": ".gcode.3mf"}.get(kind, "." + kind)
         raise ToolError(f"A {kind} file name must end in {ending}.")
-    target = _output(path, overwrite)
+    target = output_file(path, overwrite)
     with s.lock:
         project = s.current()
         reply: dict[str, Any] = {"path": str(target), "format": kind}
@@ -371,20 +256,23 @@ def project_export(
 
 # ---------------------------------------------------------------------- objects
 @tool(read_only=True)
-def object_list(detail: bool = False) -> dict[str, Any]:
+def object_list(detail: bool = False, limit: Limit = 200, offset: Offset = 0) -> dict[str, Any]:
     """Objects with their setting overrides and instances: plate, printable, size in mm, and position, which is
     the centre in X and Y on the plate and the lowest point in Z. outside_bed marks one the slicer would
-    silently leave out. With detail, each part's type, triangles and volume. A mesh of millions of triangles
-    takes some seconds the first time. Indices shift when objects are deleted."""
+    silently leave out. Objects of several parts list them. With detail, each part's triangles, volume and
+    open_edges (0 for a closed mesh). A mesh of millions of triangles takes some seconds the first time.
+    Indices shift when objects are deleted."""
     s = session()
     with s.lock:
-        return {"objects": s.current().describe(detail)}
+        reply = page(s.current().describe(detail), offset, limit)
+        return {"objects": reply.pop("items")} | reply
 
 
 @tool()
 def object_transform(
-    object: int,
-    instance: int = 0,
+    object: ObjectIndex,
+    instance: InstanceIndex = 0,
+    plate: PlateIndex | None = None,
     mode: Literal["relative", "absolute"] = "relative",
     translate: list[float] | None = None,
     position: list[float] | None = None,
@@ -397,40 +285,41 @@ def object_transform(
     object_list gives it; rotate [x,y,z] degrees about the bed's X, then Y, then Z axis, around the centre;
     scale a factor or [x,y,z] along the object's own axes; size [x,y,z] mm along them, null to keep an axis (one
     value with two nulls keeps the proportions). mode says whether rotate and scale add to the placement or
-    replace it. It is put back on the bed unless drop_to_bed is false."""
+    replace it. It is put back on the bed unless drop_to_bed is false. plate moves it to another plate first."""
     s = session()
     with s.lock:
         p = s.current()
-        return p.transform(
-            p.object(object), instance, mode, translate, position, rotate, scale, size, drop_to_bed
-        )
+        with p.atomic():
+            if plate is not None:
+                p.move_to_plate(p.object(object), instance, plate)
+            return p.transform(
+                p.object(object), instance, mode, translate, position, rotate, scale, size, drop_to_bed
+            )
 
 
 @tool()
 def object_clone(
-    objects: list[int], count: int = 1, arrange: bool = True, spacing: float = 6.0
+    objects: ObjectIndexes, count: int = 1, arrange: bool = True, spacing: float = 6.0
 ) -> dict[str, Any]:
-    """Make count copies of each object as new objects on the same plate, with the original's settings.
+    """Add count copies of each object as new objects on the same plate, with the original's settings: count 3
+    of one object makes 4 pieces in all.
     With arrange the plates concerned are then arranged; if the copies do not fit, nothing is added. Without
     it the copies lie exactly on the original until moved."""
     s = session()
     with s.lock:
         p = s.current()
-        before = (copy.deepcopy(p.model), copy.deepcopy(p.model_settings), p.revision)
-        try:
+        with p.atomic():
             added = p.clone(objects, count)
             if arrange:
                 plates = {i.plate for n in objects for i in p.object(n).instances if i.plate is not None}
                 for plate in sorted(plates):
                     p.arrange(plate, spacing, False)
-        except ToolError:
-            p.restore_scene(*before)
-            raise
-        return {"added": added, "object_count": len(p.objects()), "arranged": arrange}
+        total = len(p.objects())
+        return {"added": added, "originals_kept": objects, "object_count": total, "arranged": arrange}
 
 
 @tool(destructive=True)
-def object_delete(objects: list[int]) -> dict[str, Any]:
+def object_delete(objects: ObjectIndexes) -> dict[str, Any]:
     """Remove objects from the project. The objects after them move down in index."""
     s = session()
     with s.lock:
@@ -438,8 +327,8 @@ def object_delete(objects: list[int]) -> dict[str, Any]:
         return {"deleted": p.delete(objects), "object_count": len(p.objects())}
 
 
-@tool()
-def object_set_printable(objects: list[int], printable: bool) -> dict[str, Any]:
+@tool(idempotent=True)
+def object_set_printable(objects: ObjectIndexes, printable: bool) -> dict[str, Any]:
     """Include objects in slicing or leave them out, without removing them."""
     s = session()
     with s.lock:
@@ -447,8 +336,8 @@ def object_set_printable(objects: list[int], printable: bool) -> dict[str, Any]:
         return {"objects": objects, "printable": printable}
 
 
-@tool()
-def object_arrange(plate: int = 0, spacing: float = 6.0, rotate: bool = False) -> dict[str, Any]:
+@tool(idempotent=True)
+def object_arrange(plate: PlateIndex = 0, spacing: float = 6.0, rotate: bool = False) -> dict[str, Any]:
     """Arrange a plate's printable objects in rows by their bounding boxes, centred on the bed, spacing mm
     apart. rotate allows quarter turns. Simpler than the app's own arrange: it does not nest shapes or keep
     clear of a prime tower. If they do not fit, nothing moves."""
@@ -460,7 +349,7 @@ def object_arrange(plate: int = 0, spacing: float = 6.0, rotate: bool = False) -
 
 
 @tool()
-def object_auto_orient(objects: list[int] | None = None, wait_s: float = WAIT) -> dict[str, Any]:
+def object_auto_orient(objects: ObjectIndexes | None = None, wait_s: Seconds = WAIT) -> dict[str, Any]:
     """Turn objects (default: all) to the orientation the slicer's own auto-orient picks, and put them on the
     bed. Objects may overlap afterwards: object_arrange."""
     s = session()
@@ -470,7 +359,7 @@ def object_auto_orient(objects: list[int] | None = None, wait_s: float = WAIT) -
             [p.object(i).index for i in objects] if objects is not None else [o.index for o in p.objects()]
         )
         folder = s.folder("orient")
-        p.write(folder / "input.3mf")
+        p.write(folder / "input.3mf", for_slicer=True)
         revision = p.revision
 
     def work(job: Job) -> dict[str, Any]:
@@ -495,31 +384,40 @@ SettingType = Literal["process", "filament", "printer", "project"]
 
 @tool(read_only=True)
 def settings_list(
-    type: SettingType, query: str = "", filament_slot: int = 1, modified_only: bool = False
+    type: SettingType,
+    query: str = "",
+    filament_slot: Slot = 1,
+    modified_only: bool = False,
+    limit: Limit = 50,
+    offset: Offset = 0,
 ) -> dict[str, Any]:
     """Settings of a type with their values; preset_value shows where one differs from its preset. query keeps
-    keys containing it ("support", "speed"), modified_only those that differ. type project holds what belongs to
-    no preset (plate type, prime tower, colours)."""
+    keys containing it ("support", "speed"), modified_only those that differ. accepts lists the words a setting
+    takes. type project holds what belongs to no preset (plate type, prime tower, colours)."""
     s = session()
     with s.lock:
         settings = s.current().settings
         keys = [k for k in settings.keys(type) if query.lower() in k]
-        items = settings.read(keys, filament_slot)["items"]
         if modified_only:
-            items = [i for i in items if "preset_value" in i]
-        return {"type": type, "total": len(items), "values": items}
+            changed = settings.modified(type, filament_slot) if type != "project" else []
+            keys = [k for k in keys if k in changed]
+        reply = {"type": type} | page(keys, offset, limit)
+        return reply | {"items": settings.read(reply["items"], filament_slot)["items"]}
 
 
 @tool(read_only=True)
-def settings_get(keys: list[str], filament_slot: int = 1, object: int | None = None) -> dict[str, Any]:
+def settings_get(
+    keys: list[str], filament_slot: Slot = 1, object: ObjectIndex | None = None, part: PartIndex | None = None
+) -> dict[str, Any]:
     """Settings by key, each with its type, value and, where it differs, preset_value. With object, what that
-    object overrides (value null: it prints with the global one). Unknown keys come back with similar names."""
+    object, or that part of it, overrides (value null: it prints with the global one). Unknown keys come back with similar names."""
     s = session()
     with s.lock:
         p = s.current()
         reply = p.settings.read(keys, filament_slot)
         if object is not None:
-            own = p.object_overrides(p.object(object))
+            obj = p.object(object)
+            own = p.overrides(p.part(obj, part).settings if part is not None else obj.settings)
             reply["items"] = [
                 {"key": i["key"], "type": i["type"], "value": own.get(i["key"]), "global": i["value"]}
                 for i in reply["items"]
@@ -527,26 +425,28 @@ def settings_get(keys: list[str], filament_slot: int = 1, object: int | None = N
         return reply
 
 
-@tool()
+@tool(idempotent=True)
 def settings_set(
     values: dict[str, Any],
     type: SettingType | None = None,
-    filament_slot: int = 1,
-    object: int | None = None,
+    filament_slot: Slot = 1,
+    object: ObjectIndex | None = None,
+    part: PartIndex | None = None,
 ) -> dict[str, Any]:
     """Change settings: {"layer_height": 0.2, "sparse_infill_pattern": "lightning"}. All are checked first and
     applied together. null takes a key back to its preset. A setting with several entries takes one value for
     all, {"index": i, "value": v} for one, or the whole list. Filament settings go to filament_slot, together
     with their per-nozzle copies (_HS, _BRASS), which the slicer really uses. With object, set process settings
-    for that object alone (null removes one). changed lists everything that changed."""
+    for that object, or that part of it (a modifier), alone (null removes one). changed lists everything that changed."""
     s = session()
     with s.lock:
         p = s.current()
         if object is not None:
             obj = p.object(object)
             notes = [n for k, v in values.items() if v is not None for n in p.settings.notes(k, str(v))]
-            changed = p.set_object_overrides(obj, values)
-            return {"object": object, "changed": changed, **({"notes": notes} if notes else {})}
+            target = p.part(obj, part).settings if part is not None else obj.settings
+            changed = p.set_overrides(target, values)
+            return {"object": object, "part": part, "changed": changed, **({"notes": notes} if notes else {})}
         reply = p.settings.write(values, type, filament_slot)
         if reply["changed"]:
             p.touch()
@@ -564,8 +464,8 @@ def preset_list(
     printer: str | None = None,
     query: str = "",
     source: Literal["system", "user"] | None = None,
-    limit: int = 100,
-    offset: int = 0,
+    limit: Limit = 100,
+    offset: Offset = 0,
 ) -> dict[str, Any]:
     """Presets installed on this computer. Process and filament presets are those that fit printer (default: the
     open project's, else the one selected in the app)."""
@@ -583,20 +483,14 @@ def preset_list(
         elif printer:
             s.store.get("printer", printer)
         rows = s.store.list(type, printer, query, source)
-        return {
-            "type": type,
-            "printer": printer if type != "printer" else None,
-            "total": len(rows),
-            "offset": offset,
-            "items": rows[max(0, offset) : max(0, offset) + max(1, min(limit, 500))],
-        }
+        return {"type": type, "printer": printer if type != "printer" else None} | page(rows, offset, limit)
 
 
-@tool()
+@tool(idempotent=True)
 def preset_select(
     type: Literal["printer", "process", "filament"],
     name: str,
-    filament_slot: int = 1,
+    filament_slot: Slot = 1,
     preset_changes: Literal["transfer", "discard"] | None = None,
 ) -> dict[str, Any]:
     """Switch the project to a preset by its exact name. A printer also brings its default process and filament
@@ -623,7 +517,8 @@ def preset_select(
 # ---------------------------------------------------------------------- plates
 @tool(read_only=True)
 def plate_list() -> dict[str, Any]:
-    """Plates with their name, objects and whether an up-to-date slice exists."""
+    """Plates with their name, objects, own settings, G-code at given layers, and whether an up-to-date slice
+    exists."""
     s = session()
     with s.lock:
         p = s.current()
@@ -639,6 +534,8 @@ def plate_list() -> dict[str, Any]:
                     "name": meta.get("plater_name", ""),
                     "objects": sorted({o.index for o in objects for i in o.instances if i.plate == number}),
                     "sliced": bool(done and done.revision == p.revision),
+                    "settings": plate_settings(p, number),
+                    "layer_gcode": [c.describe() for c in p.extras.codes[number]],
                 }
             )
         bed = {"width": float(size[0]), "depth": float(size[1]), "height": height}
@@ -664,8 +561,26 @@ def _sliceable(project: Project, plates: list[int]) -> dict[int, int]:
                 f"Outside the printable area of plate {plate}: {', '.join(outside)}. The slicer would leave "
                 "them out without saying so. Move or arrange them, or mark them not printable."
             )
+        low = {o.name: project.bounds(o, i)[0, 2] for o, i in here}
+        if sunk := [name for name, z in low.items() if z < -0.001]:
+            raise ToolError(
+                f"Partly below the bed: {', '.join(sunk)}. The slicer's command line crashes on that. Put them on "
+                "the bed with object_transform, or remove what is below with object_cut (z 0, keep upper)."
+            )
+        if low and min(low.values()) > 0.05:
+            raise ToolError(
+                f"Nothing on plate {plate} touches the bed, which the slicer refuses. Use object_transform with "
+                "drop_to_bed."
+            )
         expected[plate] = len(here)
     return expected
+
+
+def _on_plate(settings: Settings, own: dict[str, Any]) -> Settings:
+    """The settings a plate prints with, its own over the global ones."""
+    view = Settings(settings.config | own, settings.store)
+    view.touched = settings.touched | own.keys()
+    return view
 
 
 def _not_applied(settings: Settings, touched: set[str], used: dict[str, str]) -> list[dict[str, Any]]:
@@ -681,6 +596,20 @@ def _not_applied(settings: Settings, touched: set[str], used: dict[str, str]) ->
     return wrong
 
 
+def _explain(warning: str, settings: Settings) -> str:
+    """Add the numbers behind a warning the slicer words too briefly."""
+    if not warning.startswith("bed temperature too high"):
+        return warning
+    plate = {"High Temp Plate": "hot_plate_temp", "Cool Plate": "cool_plate_temp"}
+    key = plate.get(str(settings.config.get("curr_bed_type")), "textured_plate_temp")
+    bed, soft = settings.config.get(key), settings.config.get("temperature_vitrification")
+    return (
+        f"{warning}: the bed is at {'/'.join(map(str, bed or ['?']))} °C ({key}) and the filament softens at "
+        f"{'/'.join(map(str, soft or ['?']))} °C (temperature_vitrification). Common with these presets; in a "
+        "closed printer, open the door or lid to avoid clogs."
+    )
+
+
 def _tree_supports(settings: Settings) -> bool:
     config = settings.config
     return config.get("enable_support") == "1" and str(config.get("support_type", "")).startswith("tree")
@@ -690,20 +619,20 @@ def _read_slice(file: Path, settings: Settings, expected: int) -> dict[str, Any]
     if not file.is_file():
         raise ToolError("The slicer reported success but wrote no G-code.")
     result = gcode.summary(file)
-    if wrong := _not_applied(settings, settings.touched, gcode.config(file)):
-        result["not_applied"] = wrong
+    result["not_applied"] = _not_applied(settings, settings.touched, gcode.config(file))
     if result.get("instances", expected) != expected:
         result["missing_objects"] = expected - result["instances"]
     return result
 
 
-@tool()
+@tool(idempotent=True)
 def plate_slice(
-    plates: int | Literal["all"] = 0, timeout_s: float = 3600, wait_s: float = WAIT
+    plates: int | Literal["all"] = 0, timeout_s: float = 3600, wait_s: Seconds = WAIT
 ) -> dict[str, Any]:
     """Slice a plate (0-based) or "all" in the background. A large mesh takes minutes: the reply is then a job to
     poll with app_wait. Each plate gives time_s (normal mode), sport and silent times, filament grams and metres,
-    layers, the slicer's warnings, not_applied (settings the slicer did not use as asked) and missing_objects. A
+    layers (those that print only supports count too), the slicer's warnings, not_applied (settings the slicer did
+    not use as asked; empty when all is well) and missing_objects. A
     crash of the slicer is retried once."""
     s = session()
     with s.lock:
@@ -720,10 +649,11 @@ def plate_slice(
             raise ToolError("There is nothing printable to slice there.")
         free_space(s.root, 1 << 30)
         folder = s.folder("slice")
-        p.write(folder / "input.3mf")
+        p.write(folder / "input.3mf", for_slicer=True)
         revision = p.revision
         settings = Settings(copy.deepcopy(p.settings.config), s.store)
         settings.touched = set(p.settings.touched)
+        views = {n: _on_plate(settings, plate_settings(p, n)) for n in numbers}
 
     def work(job: Job) -> dict[str, Any]:
         results, keep = [], False
@@ -733,9 +663,9 @@ def plate_slice(
                 out = folder / f"plate{plate}"
                 retried = s.slicer.slice(folder / "input.3mf", out, plate, job, True, timeout_s)
                 file = out / f"plate_{plate + 1}.gcode"
-                result = {"plate": plate} | _read_slice(file, settings, expected[plate])
+                result = {"plate": plate} | _read_slice(file, views[plate], expected[plate])
                 if warnings := slice_warnings(out / "sliced.gcode.3mf", plate):
-                    result["warnings"] = warnings
+                    result["warnings"] = [_explain(w, views[plate]) for w in warnings]
                 if retried:
                     result["crashes_retried"] = retried
                 results.append(result)
@@ -768,14 +698,15 @@ def plate_slice(
 
 @tool(read_only=True)
 def plate_slice_stats(
-    plate: int = 0,
+    plate: PlateIndex = 0,
     include: list[Literal["features", "layers"]] | None = None,
-    offset: int = 0,
-    limit: int = 100,
+    offset: Offset = 0,
+    limit: Limit = 100,
 ) -> dict[str, Any]:
-    """Numbers of a plate's up-to-date slice. features (default): seconds, share and length per line type; layers:
-    Z and seconds per layer, paged. Both are estimated from the G-code's moves and scaled to the slicer's own
-    time, so they add up to time_s; the summary is the slicer's. Some seconds on a large G-code file."""
+    """Numbers of a plate's up-to-date slice. The summary is the slicer's own. features (default): seconds, share,
+    length and grams per line type; layers: Z and seconds per layer, paged. Those seconds are worked out from the
+    moves and scaled to add up to time_s: against the app's table, the large types are within 6% and small ones
+    made of many short lines within 20%. Some seconds on a large G-code file."""
     s = session()
     with s.lock:
         done = s.slice_of(plate)
@@ -784,27 +715,77 @@ def plate_slice_stats(
         reply = dict(done.result)
         wanted = include if include is not None else ["features"]
         if "features" in wanted:
-            reply["features"] = done.breakdown["features"]
+            reply["features"] = [
+                row | {"filament_g": round(done.result["filament_g"] * row["filament_pct"] / 100, 2)}
+                for row in done.breakdown["features"]
+            ]
         if "layers" in wanted:
-            rows = done.breakdown["layers"]
-            reply["layer_times"] = {
-                "total": len(rows),
-                "offset": offset,
-                "items": rows[max(0, offset) : max(0, offset) + max(1, min(limit, 1000))],
-            }
+            reply["layer_times"] = page(done.breakdown["layers"], offset, limit)
         if not done.breakdown["scaled_to_slicer_time"]:
             reply["note"] = "The G-code has no progress marks, so these times ignore acceleration."
         return reply
 
 
 @tool()
+def plate_preview(
+    plate: PlateIndex = 0,
+    show: Literal["model", "slice"] = "model",
+    view: Literal["iso", "top", "front", "right", "back", "bottom"] = "iso",
+    whole_bed: bool = False,
+    first_layer: Annotated[int, Field(ge=1)] = 1,
+    layer: Annotated[int, Field(ge=1)] | None = None,
+    path: AbsolutePath | None = None,
+) -> Any:
+    """A picture of a plate. model: the objects as placed, each in a colour, without modifiers and negative
+    parts. slice: the printed lines of an up-to-date slice coloured by type, from first_layer up to layer
+    (1-based, all by default): layer 40 in view iso is the print stopped there; with first_layer 40 too and view
+    top, that layer alone. It frames the objects, or the bed with whole_bed; the bed's red edge is its front (X),
+    the green one its left side (Y). path also saves the PNG in a new file. The reply says what each colour is.
+    Some seconds for a large model."""
+    s = session()
+    target = output_file(path, False) if path else None
+    if target and target.suffix.lower() != ".png":
+        raise ToolError("path must end in .png.")
+    with s.lock:
+        p = s.current()
+        p.plate_shift(plate)
+        low, size, _ = p.bed()
+        reply: dict[str, Any] = {"plate": plate, "show": show, "view": view}
+        if show == "slice":
+            t = gcode.toolpath(s.slice_of(plate).gcode)
+            last = len(t.heights) if layer is None else layer
+            if not 1 <= first_layer <= last <= len(t.heights):
+                raise ToolError(f"Layers go from 1 to {len(t.heights)}, and first_layer not above layer.")
+            t.ends[:, :2] -= low
+            picture, key = render.lines(t, size, view, whole_bed, (first_layer - 1, last - 1))
+            if not picture:
+                raise ToolError("Those layers print nothing.")
+            reply |= {"layers": [first_layer, last], "z": t.heights[last - 1]}
+        else:
+            meshes, key = [], {}
+            for obj in p.objects():
+                colour = render.OBJECT_COLOURS[obj.index % len(render.OBJECT_COLOURS)]
+                for mesh in p.placed_meshes(obj, plate):
+                    key[f"{obj.index}: {obj.name}"] = colour
+                    mesh.vertices[:, :2] -= low
+                    meshes.append((mesh, colour))
+            if not meshes:
+                raise ToolError(f"Plate {plate} is empty.")
+            picture = render.models(meshes, size, view, whole_bed)
+    if target:
+        target.write_bytes(picture)
+        reply["path"] = str(target)
+    return [Image(data=picture, format="png"), reply | {"colours": key}]
+
+
+@tool(idempotent=True)
 def plate_compare(
     variants: dict[str, dict[str, Any]],
-    plate: int = 0,
+    plate: PlateIndex = 0,
     repeats: int = 1,
     include_current: bool = True,
     timeout_s: float = 3600,
-    wait_s: float = WAIT,
+    wait_s: Seconds = WAIT,
 ) -> dict[str, Any]:
     """Slice a plate with several sets of settings and compare time, filament and layers side by side, leaving
     the project as it is: {"thick": {"layer_height": 0.2}, "light": {"layer_height": 0.2, "wall_loops": 2}}. Each
@@ -835,24 +816,28 @@ def plate_compare(
                 except ToolError as exc:
                     raise ToolError(f"Variant '{name}': {exc}") from exc
             plans.append((name, values, trial))
+        own = plate_settings(p, plate)
         folder = s.folder("compare")
         try:
             for number, (_, _, trial) in enumerate(plans):
                 p.settings = trial
-                p.write(folder / f"{number}.3mf")
+                p.write(folder / f"{number}.3mf", for_slicer=True)
         finally:
             p.settings = original
 
     def work(job: Job) -> dict[str, Any]:
         finished = 0
         count = threading.Lock()
+        job.progress = f"0 of {len(plans) * repeats} slices done"
 
         def one(number: int, run: int) -> dict[str, Any] | ToolError:
             nonlocal finished
             out = folder / f"{number}-{run}"
             try:
                 retried = s.slicer.slice(folder / f"{number}.3mf", out, plate, job, False, timeout_s)
-                result = _read_slice(out / f"plate_{plate + 1}.gcode", plans[number][2], expected)
+                result = _read_slice(
+                    out / f"plate_{plate + 1}.gcode", _on_plate(plans[number][2], own), expected
+                )
                 return result | ({"crashes_retried": retried} if retried else {})
             except ToolError as exc:
                 return exc
@@ -902,16 +887,13 @@ def _row(name: str, values: dict[str, Any], runs: list[Any]) -> dict[str, Any]:
     return row
 
 
+from . import model_tools  # noqa: F401  registers its tools, listed after those above
+
+
 def main() -> None:
     # A client may end the server with SIGTERM, which would skip atexit and leave slicers and files behind.
-    signal.signal(signal.SIGTERM, lambda *_: _stop())
+    signal.signal(signal.SIGTERM, lambda *_: stop())
     mcp.run("stdio")
-
-
-def _stop() -> None:
-    if _session:
-        _session.close()
-    os._exit(0)
 
 
 if __name__ == "__main__":
