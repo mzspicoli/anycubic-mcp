@@ -57,7 +57,7 @@ def main() -> int:
         folder = Path(name).resolve()
         subprocess.run([sys.executable, str(HERE / "make_project.py"), name], check=True)
         config = folder / "mcp.json"
-        server = {"command": sys.executable, "args": ["-m", "anycubic_3mf_mcp"]}
+        server = {"command": sys.executable, "args": ["-m", "anycubic_mcp"]}
         config.write_text(json.dumps({"mcpServers": {"slicer": server}}))
         with ThreadPoolExecutor(3) as pool:
             project = folder / "workshop.3mf"

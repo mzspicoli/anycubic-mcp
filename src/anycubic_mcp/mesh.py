@@ -68,7 +68,7 @@ def write_stl(path: Path, meshes: list[Mesh]) -> int:
     record = np.dtype([("normal", "<f4", 3), ("points", "<f4", (3, 3)), ("attribute", "<u2")])
     total = sum(len(m.triangles) for m in meshes)
     with open(path, "wb") as out:
-        out.write(b"anycubic-3mf-mcp".ljust(80, b"\0") + np.uint32(total).tobytes())
+        out.write(b"anycubic-mcp".ljust(80, b"\0") + np.uint32(total).tobytes())
         for mesh in meshes:
             points = mesh.vertices[mesh.triangles]
             normals = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])

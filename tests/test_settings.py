@@ -1,7 +1,7 @@
 import pytest
 
-from anycubic_3mf_mcp.errors import ToolError
-from anycubic_3mf_mcp.settings import same
+from anycubic_mcp.errors import ToolError
+from anycubic_mcp.settings import same
 
 
 @pytest.fixture

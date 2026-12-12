@@ -4,8 +4,8 @@ Updated 2026-12-12.
 
 ## State
 
-- Version 0.1.0 works over stdio with 50 tools. Nothing is published: no GitHub repository, no PyPI package, no
-  licence file.
+- Version 0.1.0 works over stdio with 50 tools. The code is public at
+  [mzspicoli/anycubic-mcp](https://github.com/mzspicoli/anycubic-mcp). No PyPI package and no licence file yet.
 - 107 tests pass, 23 of them with the installed slicer on macOS. Every tool that edits the model has a test that
   reads its effect in the G-code.
 - A first test session by the owner on a real project found seven defects, all fixed (orientation of imports, words the
@@ -23,8 +23,7 @@ Updated 2026-12-12.
 
 ## Decisions waiting for the owner
 
-1. Publish or not, and where. `pri-te-sh/anycubic-slicer-mcp` already covers much of the STL workflow; what is
-   different here is editing an existing 3MF project. See [decisions.md](../decisions.md).
+1. PyPI: publish the package or not. `anycubic-mcp` was free there on 2026-12-12.
 2. Licence. MIT is proposed; add `LICENSE` and the `license` field in `pyproject.toml` once decided.
 
 3. Printer control: [printer-control.md](../printer-control.md). LAN mode or cloud, and an OK before any physical test.
@@ -39,6 +38,6 @@ Updated 2026-12-12.
 ## Next steps
 
 1. Second test session by the owner, with the new tools.
-2. After the licence is decided: `LICENSE`, CI for the unit tests, then the repository.
+2. After the licence is decided: `LICENSE` and CI for the unit tests.
 3. Candidates: plate pictures drawn anew in exported files (the printer's screen shows them), position and size of
    each part in `object_list`, calibration models, and the rows marked "Not yet" in [parity.md](../parity.md).

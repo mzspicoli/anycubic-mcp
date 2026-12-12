@@ -4,7 +4,7 @@
 
 The project is any one saved by the slicer. Every candidate word is put in every such setting at once, the slicer
 is asked to write the settings back (--export-settings, no slicing), and a word it keeps is accepted. One it
-does not know comes back as the setting's default. The result goes to src/anycubic_3mf_mcp/values.json."""
+does not know comes back as the setting's default. The result goes to src/anycubic_mcp/values.json."""
 
 import json
 import re
@@ -15,13 +15,13 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from anycubic_3mf_mcp import archive
-from anycubic_3mf_mcp.install import Install
-from anycubic_3mf_mcp.presets import PresetStore
-from anycubic_3mf_mcp.project import PROJECT_SETTINGS
-from anycubic_3mf_mcp.settings import Settings
+from anycubic_mcp import archive
+from anycubic_mcp.install import Install
+from anycubic_mcp.presets import PresetStore
+from anycubic_mcp.project import PROJECT_SETTINGS
+from anycubic_mcp.settings import Settings
 
-OUT = Path(__file__).parent.parent / "src/anycubic_3mf_mcp/values.json"
+OUT = Path(__file__).parent.parent / "src/anycubic_mcp/values.json"
 NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)%?")
 WORDS = """
 none all default auto disabled enabled limited aligned aligned_back back random nearest disabled_fuzzy

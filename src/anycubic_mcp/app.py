@@ -59,7 +59,7 @@ class Session:
         self.slicer = Slicer(self.install, self.store, max(1, int(os.environ.get("ANYCUBIC_MCP_JOBS", "2"))))
         self.jobs = Jobs()
         self.lock = threading.RLock()
-        self.root = Path(tempfile.mkdtemp(prefix="anycubic-3mf-mcp-"))
+        self.root = Path(tempfile.mkdtemp(prefix="anycubic-mcp-"))
         self.project: Project | None = None
         self.saved_revision = 0
         self.slices: dict[int, PlateSlice] = {}
@@ -118,7 +118,7 @@ def session() -> Session:
         return _session
 
 
-mcp = MCPServer("anycubic-3mf", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING")
+mcp = MCPServer("anycubic-mcp", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING")
 
 
 PlateIndex = Annotated[int, Field(ge=0, description="Plate, 0-based")]

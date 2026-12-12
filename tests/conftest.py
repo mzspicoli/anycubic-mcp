@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from anycubic_3mf_mcp.install import Install
-from anycubic_3mf_mcp.presets import PresetStore
-from anycubic_3mf_mcp.project import Project
+from anycubic_mcp.install import Install
+from anycubic_mcp.presets import PresetStore
+from anycubic_mcp.project import Project
 
 FACES = [
     (0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4),

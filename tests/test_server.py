@@ -6,9 +6,9 @@ import time
 import pytest
 from conftest import write_presets, write_project
 
-from anycubic_3mf_mcp import app, server
-from anycubic_3mf_mcp.errors import ToolError
-from anycubic_3mf_mcp.slicer import crashed, explain
+from anycubic_mcp import app, server
+from anycubic_mcp.errors import ToolError
+from anycubic_mcp.slicer import crashed, explain
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the stand-in slicer is a script with a shebang"
