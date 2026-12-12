@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import difflib
+import json
 import re
+from pathlib import Path
 from typing import Any
 
 from .errors import ToolError
 from .presets import ID_KEY, KINDS, META_KEYS, PresetStore, settle_variants, variant_keys
 
+# Words the slicer accepts per setting, measured by scripts/measure_values.py on one version of it.
+_MEASURED = json.loads((Path(__file__).parent / "values.json").read_text("utf-8"))
+_LAYER_HEIGHTS = ("layer_height", "initial_layer_print_height")
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)%?")
 CHANGES = "different_settings_to_system"
 INHERITS = "inherits_group"
@@ -98,6 +103,7 @@ class Settings:
     def read(self, keys: list[str], slot: int = 1) -> dict[str, Any]:
         self.check_slot(slot)
         presets = {k: self.preset_values(k, slot) for k in KINDS}
+        changed = {k: set(self.modified(k, slot)) for k in KINDS}
         items, unknown = [], {}
         for key in keys:
             kind = self.kind_of(key)
@@ -105,7 +111,11 @@ class Settings:
                 unknown[key] = self.similar(key)
                 continue
             item = {"key": key, "type": kind, "value": self._slot_value(key, slot)}
-            if kind in presets and key in presets[kind]:
+            if accepted := self.accepts(key):
+                item["accepts"] = accepted
+            # The slicer writes some values in other words than the preset does, so only what is listed as
+            # changed counts as different.
+            if kind in presets and key in presets[kind] and key in changed[kind]:
                 base = self._preset_value(kind, key, presets[kind])
                 if not same(base, item["value"]):
                     item["preset_value"] = base
@@ -129,6 +139,19 @@ class Settings:
             raise ToolError("post_process runs programs on this computer, so it cannot be set here.")
         if "gcode" not in key and re.search(r"[\x00-\x1f\x7f]", text):
             raise ToolError(f"The value of '{key}' holds line breaks or control characters.")
+        if accepted := self.accepts(key):
+            table = _MEASURED["settings"][key]
+            if text in accepted or text == "nil":
+                return text
+            if text in table.get("aliases", {}):
+                return table["aliases"][text]
+            raise ToolError(f"'{key}' does not take '{text}'. It takes: {', '.join(accepted)}.")
+        if key in _LAYER_HEIGHTS and _NUMBER.fullmatch(text):
+            nozzle = float(
+                (self._as_list("nozzle_diameter") if "nozzle_diameter" in self.config else [0.4])[0]
+            )
+            if not 0 < float(text.rstrip("%")) <= nozzle:
+                raise ToolError(f"'{key}' must be above 0 and at most the nozzle diameter, {nozzle:g} mm.")
         known = [v for v in self.store.seen_values.get(key, ()) if v]
         if not known:
             current = self.config.get(key)
@@ -137,8 +160,17 @@ class Settings:
             raise ToolError(f"'{key}' takes a number or percentage, not '{text}'.")
         return text
 
+    def accepts(self, key: str) -> list[str] | None:
+        """The words a setting takes, when they are known for the installed slicer."""
+        version = self.store.install.version or self.config.get("app_version")
+        if version != _MEASURED["slicer"] or key not in _MEASURED["settings"]:
+            return None
+        return _MEASURED["settings"][key]["values"]
+
     def notes(self, key: str, value: Any) -> list[str]:
         """Doubts worth telling about a value that was accepted."""
+        if self.accepts(key):
+            return []
         known = {v for v in self.store.seen_values.get(key, ()) if v}
         if not known or len(known) > 40 or any(_NUMBER.fullmatch(v) for v in known):
             return []
@@ -186,6 +218,12 @@ class Settings:
             (self.touched.discard if value is None else self.touched.add)(key)
         self._record_changes(changed)
         notes = [n for key in values for n in self.notes(key, plan[key])]
+        for key in values:  # the first layer has temperatures of its own
+            twin = f"{key}_initial_layer"
+            if "temp" in key and twin in self.config and twin not in values:
+                notes.append(
+                    f"The first layer keeps {self._slot_value(twin, slot)}: it has its own setting, {twin}."
+                )
         return {"applied": sorted(values), "changed": changed, **({"notes": notes} if notes else {})}
 
     def _merged(self, key: str, kind: str, value: Any, slot: int) -> Any:
@@ -253,13 +291,96 @@ class Settings:
             if k not in base or not same(self._preset_value(kind, k, base), self._slot_value(k, slot))
         ]  # fmt: skip
 
+    # ------------------------------------------------------------------ filament slots
+    @staticmethod
+    def names_filament(key: str) -> bool:
+        """Whether a setting holds a filament slot: wall_filament, support_filament, top_surface_filament_id..."""
+        return bool(re.fullmatch(r"(?!filament).*_filament(_id)?", key))
+
+    def colour(self, slot: int) -> str:
+        colours = self._as_list("filament_colour") if "filament_colour" in self.config else []
+        return colours[slot - 1] if slot <= len(colours) else ""
+
+    def set_colour(self, slot: int, colour: str) -> None:
+        self.check_slot(slot)
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", colour):
+            raise ToolError("colour must be #RRGGBB.")
+        colours = [self.colour(s) for s in range(1, self.slots + 1)]
+        colours[slot - 1] = colour.upper()
+        self.config["filament_colour"] = colours
+        for key in ("filament_multi_colour", "filament_colour_info"):
+            if len(self._as_list(key) if key in self.config else []) == self.slots:
+                self.config[key][slot - 1] = colour.upper()
+
+    def _slot_keys(self) -> list[str]:
+        """Lists with an entry per filament slot."""
+        return [
+            key for key, value in self.config.items()
+            if isinstance(value, list) and len(value) == self.slots
+            and (self.kind_of(key) == "filament" or key.startswith("filament_"))
+        ]  # fmt: skip
+
+    def _flushing(self, keep: list[int | None]) -> None:
+        """Rebuild the purge volumes for these slots (0-based, None for a new one)."""
+        matrix = self.config.get("flush_volumes_matrix")
+        if not isinstance(matrix, list):
+            return
+        width = round(len(matrix) ** 0.5)
+        if width * width != len(matrix):
+            return  # several nozzles, each with its own table
+
+        def volume(a: int | None, b: int | None, same_slot: bool) -> str:
+            if same_slot:
+                return "0"
+            known = a is not None and b is not None and max(a, b) < width
+            return matrix[a * width + b] if known else "280"
+
+        self.config["flush_volumes_matrix"] = [
+            volume(a, b, i == j) for i, a in enumerate(keep) for j, b in enumerate(keep)
+        ]
+        if isinstance(self.config.get("flush_volumes_vector"), list):
+            self.config["flush_volumes_vector"] = ["140"] * (2 * len(keep))
+
+    def add_slot(self, preset: str | None, colour: str) -> int:
+        slots = self.slots
+        if slots >= 16:
+            raise ToolError("The project has 16 filament slots, the most this server makes.")
+        changes, parents = self._group(CHANGES), self._group(INHERITS)
+        for key in [k for k in self._slot_keys() if k != "filament_settings_id"]:
+            self.config[key] = [*self.config[key], self.config[key][-1]]
+        self.config["filament_settings_id"] = [
+            *self.config["filament_settings_id"],
+            self.config["filament_settings_id"][-1],
+        ]
+        for key, entry in ((CHANGES, changes), (INHERITS, parents)):
+            if key in self.config:
+                self.config[key] = [*entry[: slots + 1], entry[slots], entry[slots + 1]]
+        self._flushing([*range(slots), None])
+        if preset:
+            self.select("filament", preset, slots + 1, "discard")
+        self.set_colour(slots + 1, colour)
+        return slots + 1
+
+    def remove_slot(self, slot: int) -> None:
+        self.check_slot(slot)
+        slots = self.slots
+        if slots == 1:
+            raise ToolError("That is the only filament slot.")
+        changes, parents = self._group(CHANGES), self._group(INHERITS)
+        for key in self._slot_keys():
+            self.config[key] = [v for i, v in enumerate(self.config[key]) if i != slot - 1]
+        for key, entry in ((CHANGES, changes), (INHERITS, parents)):
+            if key in self.config:
+                self.config[key] = [v for i, v in enumerate(entry) if i != slot]
+        self._flushing([i for i in range(slots) if i != slot - 1])
+
     def select(self, kind: str, name: str, slot: int = 1, changes: str | None = None) -> dict[str, Any]:
         """Switch to a preset. A printer also brings its default process and filament where the current
         ones do not fit it."""
         self.check_slot(slot)
         if changes not in (None, "transfer", "discard"):
             raise ToolError('preset_changes must be "transfer" or "discard"')
-        self.store.get(kind, name)
+        self.store.get(kind, name, self.preset_name("printer"))
         printer = name if kind == "printer" else self.preset_name("printer")
         known = kind != "printer" and printer in self.store.presets["printer"]
         if known and not self.store.fits(kind, name, printer):

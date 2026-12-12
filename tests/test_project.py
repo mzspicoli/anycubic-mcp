@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from conftest import write_project
 
-from anycubic_3mf_mcp import archive
+from anycubic_3mf_mcp import archive, build
 from anycubic_3mf_mcp.errors import ToolError
 from anycubic_3mf_mcp.mesh import read_meshes, write_stl
 from anycubic_3mf_mcp.project import Project, is_project
@@ -21,7 +21,9 @@ def test_reads_the_scene(open_project):
     assert rows[0]["instances"][0] == {
         "index": 0, "plate": 0, "printable": True, "size": [30, 20, 10], "position": [100, 100, 0],
     }  # fmt: skip
-    assert rows[0]["parts"] == [{"type": "normal_part", "triangles": 12, "volume_cm3": 6.0}]
+    assert rows[0]["parts"] == [
+        {"index": 0, "name": "box 0", "type": "part", "triangles": 12, "volume_cm3": 6.0, "open_edges": 0}
+    ]
 
 
 def test_transform_turns_about_the_centre_and_lands_on_the_bed(open_project):
@@ -233,3 +235,50 @@ def test_source_file_is_never_written(tmp_path, store):
     p.settings.write({"layer_height": "0.1"}, None)
     p.write(tmp_path / "other.3mf")
     assert source.read_bytes() == before
+
+
+def test_turns_the_slicer_made_on_import_are_undone(open_project):
+    p = open_project(boxes=((30, 20, 10), (10, 10, 40)))
+    obj = p.objects()[0]
+    p.transform(obj, rotate=[0, 0, 90], position=[60, 70])
+    assert p.unturn()
+    low, high = p.bounds(p.objects()[0], p.objects()[0].instances[0])
+    assert (high - low).tolist() == pytest.approx([30, 20, 10])
+    assert ((low + high) / 2)[:2].tolist() == pytest.approx([60, 70])
+    assert low[2] == pytest.approx(0)
+    assert not p.unturn()
+
+
+def test_extras_follow_their_object_when_numbers_shift(open_project, store, tmp_path):
+    """The slicer numbers objects in these files by their place in the list, so deleting one moves the others."""
+    p = open_project(boxes=((10, 10, 10), (20, 20, 20), (30, 30, 30)))
+    build.set_height_ranges(p, p.objects()[2], [{"min_z": 5, "max_z": 10, "settings": {"wall_loops": 5}}])
+    build.set_ears(p, p.objects()[2], 0, [{"position": [100, 100], "radius": 4}])
+    p.delete([0])
+    p.write(tmp_path / "out.3mf")
+    with zipfile.ZipFile(tmp_path / "out.3mf") as z:
+        ranges = z.read("Metadata/layer_config_ranges.xml").decode()
+        ears = z.read("Metadata/brim_ear_points.txt").decode()
+    assert '<object id="2">' in ranges and "wall_loops" in ranges
+    assert "\nobject_id=2|" in ears
+    (tmp_path / "again").mkdir()
+    again = Project(tmp_path / "out.3mf", tmp_path / "again", store)
+    assert "height_ranges" not in again.describe()[0]
+    assert again.describe()[1]["height_ranges"][0]["settings"]["wall_loops"] == "5"
+
+
+def test_undo_gives_back_every_kind_of_edit(open_project):
+    p = open_project()
+    before = [p.describe(), p.settings.config["layer_height"], p.filaments_on(0)]
+    build.add_primitive(p, "cube", [5, 5, 5], None, 0, [20, 20])
+    p.settings.write({"layer_height": 0.12}, None)
+    p.touch()
+    build.add_plate(p, "two")
+    for _ in range(3):
+        p.undo()
+    assert [p.describe(), p.settings.config["layer_height"], p.filaments_on(0)] == before
+    with pytest.raises(ToolError, match="nothing to undo"):
+        p.undo()
+    for _ in range(3):
+        p.redo()
+    assert (len(p.objects()), p.settings.config["layer_height"], len(p.plates)) == (3, "0.12", 2)

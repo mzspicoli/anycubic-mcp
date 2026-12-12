@@ -58,7 +58,7 @@ def test_breakdown_is_scaled_to_the_progress_marks(sample):
     result = gcode.breakdown(sample)
     times = {f["type"]: f["time_s"] for f in result["features"]}
     # 40 s between the marks, split 10:5 between the wall and the way back; then 20 s of infill
-    assert times == {"Outer wall": 27, "Travel and retraction": 13, "Sparse infill": 20}
+    assert times == {"Outer wall": 27, "Travel": 13, "Sparse infill": 20}
     assert [round(x["time_s"]) for x in result["layers"]] == [40, 20]
     arc = next(f for f in result["features"] if f["type"] == "Sparse infill")
     assert arc["length_m"] == pytest.approx(0.05 + 0.0785, abs=0.01)
@@ -69,3 +69,18 @@ def test_unfinished_gcode_is_an_error(tmp_path):
     path.write_text("; total layer number: 2\nG1 X1\n")
     with pytest.raises(ToolError, match="incomplete"):
         gcode.summary(path)
+
+
+def test_filament_changes_count_as_such(tmp_path):
+    """At each change the slicer writes the time so far in the words it uses for the total at the end."""
+    path = tmp_path / "x.gcode"
+    path.write_text(
+        "; total layer number: 1\nM83\nM73 P0 R2 ; NormalR100s\n;LAYER_CHANGE\n;Z:0.2\n;TYPE:Outer wall\n"
+        "G1 X0 Y0 F600\nG1 X100 E1\n; estimated printing time (normal mode) = 20s = 20.000\nT1\n"
+        "M73 P30 R1 ; NormalR70s\n; estimated printing time (normal mode) = 1m 0s = 60.000\nG1 X0 E1\n"
+        "; total filament change = 1\n; estimated printing time (normal mode) = 1m 40s\n"
+    )
+    assert (gcode.summary(path)["time_s"], gcode.summary(path)["filament_changes"]) == (100, 1)
+    result = gcode.breakdown(path)
+    assert {f["type"]: f["time_s"] for f in result["features"]} == {"Outer wall": 60, "Filament change": 40}
+    assert result["layers"][0]["time_s"] == 100

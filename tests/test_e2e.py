@@ -1,55 +1,13 @@
 """Over the MCP protocol, on stdio, with the installed slicer."""
 
 import json
-import sys
 import zipfile
 
-import anyio
 import pytest
 from conftest import write_box_stl
-from mcp import Client, StdioServerParameters
+from harness import PRINTER, needs_slicer, run
 
-from anycubic_3mf_mcp.install import Install
-
-pytestmark = [
-    pytest.mark.slicer,
-    pytest.mark.skipif(not Install.locate().binary.is_file(), reason="Anycubic Slicer Next is not installed"),
-]
-PRINTER = "Anycubic Kobra X 0.4 nozzle"
-
-
-class Session:
-    def __init__(self, client):
-        self.client = client
-
-    async def __call__(self, tool, **arguments):
-        reply = await self.client.call_tool(tool, arguments)
-        text = "".join(c.text for c in reply.content)
-        assert not reply.is_error, f"{tool}: {text}"
-        data = json.loads(text)
-        while data.get("status") == "running" and "job" in data:
-            data = await self("app_wait", job=data["job"], timeout_s=50)
-        return data.get("result", data) if "job" in data else data
-
-    async def refused(self, tool, **arguments):
-        reply = await self.client.call_tool(tool, arguments)
-        assert reply.is_error, reply.content[0].text
-        return reply.content[0].text
-
-
-def run(scenario):
-    async def main():
-        server = StdioServerParameters(command=sys.executable, args=["-m", "anycubic_3mf_mcp"])
-        async with Client(server) as client:
-            await scenario(Session(client))
-
-    try:
-        anyio.run(main)
-    except BaseExceptionGroup as group:  # show the assertion, not the task groups around it
-        error = group
-        while isinstance(error, BaseExceptionGroup):
-            error = error.exceptions[0]
-        raise error from None
+pytestmark = needs_slicer
 
 
 @pytest.fixture(scope="module")
@@ -80,7 +38,7 @@ def test_open_change_slice_export(project_file, tmp_path):
         assert (await call("project_open", path=str(project_file)))["objects"] == ["flat.stl", "tall.stl"]
         before = (await call("plate_slice"))["plates"][0]
         assert before["instances"] == 2
-        assert "not_applied" not in before
+        assert before["not_applied"] == []
 
         reply = await call(
             "settings_set",
@@ -91,7 +49,7 @@ def test_open_change_slice_export(project_file, tmp_path):
         after = (await call("plate_slice"))["plates"][0]
         assert after["layers"] < before["layers"]
         assert after["time_s"] < before["time_s"]
-        assert "not_applied" not in after
+        assert after["not_applied"] == []
 
         stats = await call("plate_slice_stats", include=["features", "layers"], limit=3)
         assert sum(f["time_s"] for f in stats["features"]) == pytest.approx(after["time_s"], rel=0.02)
@@ -157,15 +115,33 @@ def test_add_models_to_an_open_project(project_file, tmp_path):
     run(scenario)
 
 
+def test_import_keeps_the_orientation_and_preview_shows_the_slice(tmp_path):
+    long = write_box_stl(tmp_path / "long.stl", 150, 40, 20)
+    tall = write_box_stl(tmp_path / "tall.stl", 30, 150, 10)
+
+    async def scenario(call):
+        made = await call("project_import", paths=[str(long), str(tall)], printer=PRINTER)
+        assert made["sizes_mm"] == {"0": [150, 40, 20], "1": [30, 150, 10]}
+        assert (await call("plate_slice"))["plates"][0]["instances"] == 2
+        reply = await call.client.call_tool("plate_preview", {"show": "slice", "layer": 10, "view": "top"})
+        assert not reply.is_error
+        assert reply.content[0].mime_type == "image/png"
+        assert "Outer wall" in json.loads(reply.content[1].text)["colours"]
+
+    run(scenario)
+
+
 def test_ignored_and_refused_settings(project_file):
     async def scenario(call):
         await call("project_open", path=str(project_file))
-        reply = await call("settings_set", values={"sparse_infill_pattern": "banana"})
-        assert "banana" in reply["notes"][0]
-        plate = (await call("plate_slice"))["plates"][0]
-        assert [n["key"] for n in plate["not_applied"]] == ["sparse_infill_pattern"]
-        await call("settings_set", values={"sparse_infill_pattern": None, "layer_height": 0.9})
-        assert "nozzle diameter" in await call.refused("plate_slice", wait_s=50)
+        refused = await call.refused("settings_set", values={"sparse_infill_pattern": "banana"})
+        assert "does not take 'banana'" in refused and "lightning" in refused
+        assert "0.4 mm" in await call.refused("settings_set", values={"layer_height": 0.9})
+        assert "notes" not in await call("settings_set", values={"sparse_infill_pattern": "lightning"})
+        assert (await call("plate_slice"))["plates"][0]["not_applied"] == []
+        await call("settings_set", values={"outer_wall_line_width": 3})
+        error = await call.refused("plate_slice", wait_s=50)
+        assert "width" in error and "got error" not in error
 
     run(scenario)
 
@@ -176,13 +152,15 @@ def test_compare(project_file):
         variants = {
             "thick": {"layer_height": 0.28},
             "one wall": {"wall_loops": 1},
-            "broken": {"layer_height": 0.9},
+            "broken": {"outer_wall_line_width": 3},
         }
+        wrong = variants | {"typo": {"layer_height": 0.9}}
+        assert "Variant 'typo'" in await call.refused("plate_compare", variants=wrong)
         rows = (await call("plate_compare", variants=variants))["variants"]
         assert [r["name"] for r in rows] == ["current", "thick", "one wall", "broken"]
         assert rows[1]["vs_current"]["time_s"] < 0
         assert rows[2]["vs_current"]["filament_g"] < 0
-        assert "nozzle diameter" in rows[3]["error"]
+        assert "width" in rows[3]["error"]
         assert (await call("app_state"))["project"]["unsaved_changes"] is False
 
     run(scenario)
@@ -198,6 +176,6 @@ def test_every_preset_choice_slices(project_file):
         await call("plate_slice")
         chosen = await call("preset_select", type="printer", name="Anycubic Kobra S1 0.4 nozzle")
         assert "Kobra S1" in chosen["selected"]["process"]
-        assert "not_applied" not in (await call("plate_slice"))["plates"][0]
+        assert (await call("plate_slice"))["plates"][0]["not_applied"] == []
 
     run(scenario)

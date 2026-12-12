@@ -13,9 +13,19 @@ Measured with 2.0.0.3 on macOS (Apple Silicon) in December 2026. Each point shap
   exit code 0. `plate_slice` compares the settings block of the G-code with what was asked: `not_applied`.
 - **An object outside the bed is left out**, exit code 0. `plate_slice` refuses beforehand, and compares the
   number of instances afterwards: `missing_objects`.
+- **At each filament change the G-code states the time so far in the same words as the total at the end.** Reading
+  the first match gave 21 minutes for a print of 56. The stretch between `FLUSH_START` and `FLUSH_END` has no moves,
+  about 40 s each on a Kobra X; `plate_slice_stats` lists it as "Filament change".
+- **Arranging an import can turn a model by 90 degrees about Z** (150 x 89 mm became 89 x 150). It does so with
+  `--arrange 1`; `--allow-rotations=0` made it worse. `project_import` turns them back.
+- **`nozzle_temperature` does not reach the first layer**, which has `nozzle_temperature_initial_layer`. The same holds
+  for bed temperatures. `settings_set` says so.
 
 ## Crashes
 
+- **A plate with a name crashes it, always** (`plater_name` not empty). Copies made for the slicer have blank names.
+- **An object more than 0.001 mm below the bed crashes it, always.** If nothing on the plate touches the bed, it
+  refuses with 156 and "Unable to create exclude triangles". `plate_slice` checks both beforehand.
 - A number it cannot read (`layer_height = abc`) crashes it. `settings_set` refuses such values.
 - `--scale` and `--rotate` crash it, so transforms are written into the 3MF.
 - Tree supports crash now and then in `TreeSupport::drop_nodes`; the same input passes on another try. A crash
@@ -39,8 +49,24 @@ Between two of them, the number of wall, infill and surface sections was practic
 sections differed. Differences below about 3% between variants with tree supports mean nothing. `plate_compare`
 has `repeats` for that.
 
+## What the project's extra files mean
+
+- `layer_config_ranges.xml`, `layer_heights_profile.txt` and `brim_ear_points.txt` number objects by their place in
+  the list, from 1, not by id. Deleting or adding objects shifts them, so they are renumbered on writing.
+- A layer height profile is used only if its last Z equals the object's height.
+- Brim ears are in the object's own coordinates, at its bottom, and print only with `brim_type` `painted`.
+- `custom_gcode_per_layer.xml`: type 1 is a pause, 2 a filament change (only with mode `MultiAsSingle`), 4 own lines.
+  Types 0 and 3 do nothing on this printer. A code goes to the nearest layer; one below the first layer is dropped.
+- Per plate: `print_sequence`, `first_layer_print_sequence`, `spiral_mode` (the word `true`; `1` is ignored) and
+  `bed_type`, of which only Cool Plate, High Temp Plate and Textured PEI Plate survive on a Kobra X.
+- Filaments with incompatible nozzle temperatures on one plate are refused with 194, a plate without objects with 206.
+
 ## Useful facts
 
+- `--export-settings out.json project.3mf` writes the settings back in 0.2 s without slicing, with unknown words
+  replaced by the default. `scripts/measure_values.py` uses it to measure the words each setting accepts; run it
+  again for a new version of the slicer.
+- `--pipe` gave no progress messages.
 - Any setting also works as an option (`--layer-height 0.28`). The server does not use that: a project with the
   change inside is the same thing the user can open later.
 - `calc_exclude_triangles: Unable to create exclude triangles` is printed by successful runs too.

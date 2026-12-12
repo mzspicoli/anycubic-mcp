@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -92,12 +93,16 @@ class PresetStore:
                 name = raw.get("name") or path.stem
                 self.presets[kind][name] = Preset(kind, name, source, raw)
 
-    def get(self, kind: str, name: str) -> Preset:
+    def get(self, kind: str, name: str, printer: str | None = None) -> Preset:
         if kind not in KINDS:
             raise ToolError(f"type must be one of {', '.join(KINDS)}")
         found = self.presets[kind].get(name)
         if not found:
-            near = [n for n in self.presets[kind] if name.lower() in n.lower()][:8]
+            rows = [r["name"] for r in self.list(kind, None, "", None)]
+            if printer in self.presets["printer"] and kind != "printer":
+                rows = [n for n in rows if self.fits(kind, n, printer)]
+            near = [n for n in rows if name.lower() in n.lower()][:8]
+            near = near or difflib.get_close_matches(name, rows, 5, 0.5)
             hint = f" Similar: {'; '.join(near)}" if near else " See preset_list."
             raise ToolError(f"No {kind} preset named '{name}'.{hint}")
         return found

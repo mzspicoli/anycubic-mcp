@@ -47,6 +47,7 @@ PROCESS = {
 FILAMENT = {
     "type": "filament", "name": "PLA @A", "inherits": "", "instantiation": "true",
     "compatible_printers": ["Printer A 0.4"], "filament_type": ["PLA"], "nozzle_temperature": ["205"],
+    "nozzle_temperature_initial_layer": ["230"],
     "nozzle_temperature_HS": ["205"], "nozzle_temperature_BRASS": ["220"],
 }  # fmt: skip
 
