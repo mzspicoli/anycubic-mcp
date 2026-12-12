@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 from conftest import write_project
 
-from anycubic_3mf_mcp import archive, build
-from anycubic_3mf_mcp.errors import ToolError
-from anycubic_3mf_mcp.mesh import read_meshes, write_stl
-from anycubic_3mf_mcp.project import Project, is_project
+from anycubic_mcp import archive, build
+from anycubic_mcp.errors import ToolError
+from anycubic_mcp.mesh import read_meshes, write_stl
+from anycubic_mcp.project import Project, is_project
 
 
 def placed(project, index, instance=0):

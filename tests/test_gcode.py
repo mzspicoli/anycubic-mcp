@@ -1,7 +1,7 @@
 import pytest
 
-from anycubic_3mf_mcp import gcode
-from anycubic_3mf_mcp.errors import ToolError
+from anycubic_mcp import gcode
+from anycubic_mcp.errors import ToolError
 
 SAMPLE = """\
 ; HEADER_BLOCK_START

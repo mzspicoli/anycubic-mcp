@@ -10,7 +10,7 @@ import anyio
 import pytest
 from mcp import Client, StdioServerParameters
 
-from anycubic_3mf_mcp.install import Install
+from anycubic_mcp.install import Install
 
 PRINTER = "Anycubic Kobra X 0.4 nozzle"
 needs_slicer = [
@@ -40,7 +40,7 @@ class Session:
 
 def run(scenario):
     async def main():
-        server = StdioServerParameters(command=sys.executable, args=["-m", "anycubic_3mf_mcp"])
+        server = StdioServerParameters(command=sys.executable, args=["-m", "anycubic_mcp"])
         async with Client(server) as client:
             await scenario(Session(client))
 

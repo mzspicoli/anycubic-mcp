@@ -14,7 +14,7 @@ class Wire:
     def __init__(self):
         env = os.environ | {"SOME_API_TOKEN": "do-not-leak-me"}
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "anycubic_3mf_mcp"],
+            [sys.executable, "-m", "anycubic_mcp"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -64,7 +64,7 @@ def wire():
         {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}},
     )
     assert made["result"]["protocolVersion"] == "2025-06-18"
-    assert made["result"]["serverInfo"]["name"] == "anycubic-3mf"
+    assert made["result"]["serverInfo"]["name"] == "anycubic-mcp"
     assert "tools" in made["result"]["capabilities"]
     w.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
     yield w

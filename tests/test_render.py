@@ -4,8 +4,8 @@ import zlib
 import numpy as np
 from conftest import FACES, box
 
-from anycubic_3mf_mcp import gcode, render
-from anycubic_3mf_mcp.mesh import Mesh
+from anycubic_mcp import gcode, render
+from anycubic_mcp.mesh import Mesh
 
 
 def pixels(png):

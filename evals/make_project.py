@@ -5,8 +5,8 @@ uv run python evals/make_project.py folder"""
 import sys
 from pathlib import Path
 
-from anycubic_3mf_mcp import app, server
-from anycubic_3mf_mcp import model_tools as model
+from anycubic_mcp import app, server
+from anycubic_mcp import model_tools as model
 
 
 def main(folder: Path) -> None:

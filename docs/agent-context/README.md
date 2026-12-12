@@ -10,7 +10,7 @@
 | [audit-findings.md](audit-findings.md) | Review of the server against two MCP checklists |
 | [../reference/](../reference/) | The slicer's `--help` and the first prototypes (in Portuguese), kept unchanged |
 
-## Code map (`src/anycubic_3mf_mcp/`)
+## Code map (`src/anycubic_mcp/`)
 
 | Module | Job |
 |---|---|

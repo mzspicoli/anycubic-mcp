@@ -1,4 +1,4 @@
-# anycubic-3mf-mcp
+# anycubic-mcp
 
 An [MCP](https://modelcontextprotocol.io) server that lets an AI agent open, change, slice and compare
 **Anycubic Slicer Next** projects without the app's window. It drives the slicer you already have through its
@@ -38,16 +38,18 @@ out of the print, a time in a multi-colour file that is not the total. See [docs
 
 ## Install
 
-From a copy of this repository:
+```bash
+git clone https://github.com/mzspicoli/anycubic-mcp
+```
 
 ```bash
-uv sync
+cd anycubic-mcp && uv sync
 ```
 
 Register it in Claude Code (run this in the repository's folder):
 
 ```bash
-claude mcp add --scope user anycubic-3mf -- uv run --directory "$PWD" anycubic-3mf-mcp
+claude mcp add --scope user anycubic-mcp -- uv run --directory "$PWD" anycubic-mcp
 ```
 
 Any other MCP client:
@@ -55,9 +57,9 @@ Any other MCP client:
 ```json
 {
   "mcpServers": {
-    "anycubic-3mf": {
+    "anycubic-mcp": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/this/repository", "anycubic-3mf-mcp"]
+      "args": ["run", "--directory", "/path/to/this/repository", "anycubic-mcp"]
     }
   }
 }

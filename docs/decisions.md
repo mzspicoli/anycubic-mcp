@@ -23,10 +23,12 @@ recompressing them, which matters with 400 MB of mesh XML.
 A project can name programs for the slicer to run after slicing. A downloaded 3MF must not run code through an
 agent, so such projects are not sliced and `post_process` cannot be set.
 
-## 2026-12-12: name `anycubic-3mf-mcp`
+## 2026-12-12: name `anycubic-mcp`
 
-`anycubic-slicer-mcp` is taken on PyPI, and three GitHub repositories use it. On this date
-`anycubic-3mf-mcp` was free on PyPI and no GitHub repository had it.
+The owner's choice, in place of the first name, `anycubic-3mf-mcp`. On this date it was free on PyPI and npm.
+Two GitHub repositories have the same name ([0xnolanyu](https://github.com/0xnolanyu/anycubic-mcp),
+[arcane-D7](https://github.com/arcane-D7/anycubic-mcp)), so the description has to tell them apart.
+`anycubic-slicer-mcp` is taken on PyPI.
 
 ## 2026-12-12: Manifold for cutting, joining and simplifying
 
