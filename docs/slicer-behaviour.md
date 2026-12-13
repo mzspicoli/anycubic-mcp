@@ -44,6 +44,8 @@ shaped the code.
   is retried once.
 - A crash is seen as a negative code (signal) or 129 to 143. Ordinary errors are 156 to 255, with a message:
   a layer higher than the nozzle allows gives 205.
+- **Stopped or crashed, it leaves its working files**, a copy of the model among them, in `anycubicslicer_model` in the
+  temporary folder (`TMPDIR`, on Windows `TEMP`). The server gives each run a temporary folder of its own.
 - macOS may show its crash report window for every crash.
 
 ## Windows
@@ -53,8 +55,6 @@ shaped the code.
 - The program has no console, but its log still arrives on stdout and stderr. No visible window showed up, not even
   for a crash, which ended within a second.
 - A crash makes it look for `Crashreporter.exe`. 2.0.0.7 does not ship that file; older versions do.
-- **Stopped or crashed, it leaves a copy of the model** in `anycubicslicer_model`, in the temporary folder. The server
-  gives each run a temporary folder of its own.
 - `AnycubicSlicerNext.conf` ends with a line `# MD5 checksum ...`, so the file as a whole is not valid JSON.
 - The version is only in the text part of the program's version information (2.0.0.7). The numeric part says 2.0.0.0.
 - A model file with a path of 265 characters is refused with 253, "No such file", even with long paths enabled in

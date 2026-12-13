@@ -88,9 +88,8 @@ class Slicer:
     def _once(self, command: list[str], scratch: Path, job: Job, timeout: float) -> tuple[int, str]:
         data, log = scratch / "data", scratch / "log.txt"
         data.mkdir()
-        env = None
-        if sys.platform == "win32":  # it leaves copies of the model there when it crashes or is stopped
-            env = os.environ | {"TEMP": str(scratch), "TMP": str(scratch)}
+        # It leaves copies of the model in the temporary folder when it crashes or is stopped.
+        env = os.environ | dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(scratch))
         with open(log, "wb") as out:
             process = subprocess.Popen(
                 [command[0], "--datadir", str(data), *command[1:]],
