@@ -6,13 +6,14 @@ import re
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
 
 class Wire:
-    def __init__(self):
-        env = os.environ | {"SOME_API_TOKEN": "do-not-leak-me"}
+    def __init__(self, **env):
+        env = os.environ | {"SOME_API_TOKEN": "do-not-leak-me"} | env
         self.process = subprocess.Popen(
             [sys.executable, "-m", "anycubic_mcp"],
             stdin=subprocess.PIPE,
@@ -46,6 +47,19 @@ class Wire:
     def call(self, id, name, arguments):
         return self.ask(id, "tools/call", {"name": name, "arguments": arguments})
 
+    def greet(self):
+        made = self.ask(
+            0,
+            "initialize",
+            {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "t", "version": "1"},
+            },
+        )
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        return made
+
     def close(self):
         self.watchdog.cancel()
         self.process.stdin.close()
@@ -58,15 +72,10 @@ class Wire:
 @pytest.fixture
 def wire():
     w = Wire()
-    made = w.ask(
-        0,
-        "initialize",
-        {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}},
-    )
+    made = w.greet()
     assert made["result"]["protocolVersion"] == "2025-06-18"
     assert made["result"]["serverInfo"]["name"] == "anycubic-mcp"
     assert "tools" in made["result"]["capabilities"]
-    w.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
     yield w
     w.watchdog.cancel()
     w.process.kill()
@@ -106,7 +115,9 @@ def test_bad_requests_get_an_answer_and_do_not_stop_the_server(wire):
     assert "plate" in refusal(wire.call(8, "plate_slice", {"plate": 1}))
     wire.send(b"{ this is not json")
     wire.send(b"[]")
-    assert "File not found" in refusal(wire.call(9, "project_open", {"path": "/ação/プロジェクト.3mf"}))
+    assert "File not found" in refusal(
+        wire.call(9, "project_open", {"path": str(Path("/ação/プロジェクト.3mf").absolute())})
+    )
     assert (
         "プロジェクト" in wire.seen[-1].encode().decode("unicode_escape", "ignore")
         or "プロジェクト" in wire.seen[-1]

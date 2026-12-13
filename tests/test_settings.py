@@ -1,6 +1,10 @@
+import sys
+from pathlib import Path
+
 import pytest
 
 from anycubic_mcp.errors import ToolError
+from anycubic_mcp.install import Install
 from anycubic_mcp.settings import same
 
 
@@ -141,3 +145,16 @@ def test_copies_of_the_previous_filament_do_not_survive(settings):
     settings.select("filament", "PETG @A")
     assert settings.config["nozzle_temperature"] == ["245"]
     assert settings.modified("filament") == []
+
+
+def test_the_checksum_the_app_adds_on_windows(install):
+    with open(install.data_dir / "AnycubicSlicerNext.conf", "a") as conf:
+        conf.write("\n# MD5 checksum 0123456789ABCDEF0123456789ABCDEF\n")
+    assert install.selection() == {"user_folder": "42", "printer": "Printer A 0.4"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_version_of_a_windows_program(tmp_path):
+    python = Path(sys._base_executable)
+    assert Install(python, tmp_path, tmp_path).version.startswith("{}.{}.".format(*sys.version_info))
+    assert Install(tmp_path / "none.exe", tmp_path, tmp_path).version is None

@@ -21,8 +21,13 @@ First version.
 - A slice says which filament prints each object and in what order, and estimates the purge between objects printed
   one by one, which the slicer leaves out of its weight.
 - The optional `optimize-print` skill.
+- Windows 11, with Anycubic Slicer Next 2.0.0.7.
 
 ### Fixed
 
 - Parts that are copies of each other have settings of their own. A filament or setting given to one of them, or to
   the whole object, went to the last copy only.
+- On Windows: the presets and the printer selected in the app were not found, an ordinary refusal was reported as a
+  crash, exporting to a protected folder never ended, and `object_cut` cut at a slant on ARM computers.
+- Closing the client during `plate_compare` stops the slicer at once.
+- A file that cannot be written is named, with the likely reasons.

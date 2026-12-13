@@ -223,7 +223,11 @@ def scene(project: Project) -> dict[str, Any]:
     }
 
 
-def stop() -> None:
+def close() -> None:
     if _session:
         _session.close()
+
+
+def stop() -> None:
+    close()
     os._exit(0)

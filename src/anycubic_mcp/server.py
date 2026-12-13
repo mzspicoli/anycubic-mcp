@@ -29,6 +29,7 @@ from .app import (
     PlateSlice,
     Seconds,
     Slot,
+    close,
     input_file,
     mcp,
     output_file,
@@ -841,7 +842,8 @@ def plate_preview(
                 raise ToolError(f"Plate {plate} is empty.")
             picture = render.models(meshes, size, view, whole_bed)
     if target:
-        target.write_bytes(picture)
+        with archive.landing(target) as temporary:
+            temporary.write_bytes(picture)
         reply["path"] = str(target)
     return [Image(data=picture, format="png"), reply | {"colours": key}]
 
@@ -963,7 +965,10 @@ from . import model_tools  # noqa: F401  registers its tools, listed after those
 def main() -> None:
     # A client may end the server with SIGTERM, which would skip atexit and leave slicers and files behind.
     signal.signal(signal.SIGTERM, lambda *_: stop())
-    mcp.run("stdio")
+    try:
+        mcp.run("stdio")
+    finally:
+        close()  # Python would first wait for a comparison to slice everything it still has to
 
 
 if __name__ == "__main__":

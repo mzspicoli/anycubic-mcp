@@ -163,7 +163,7 @@ class Settings:
     def accepts(self, key: str) -> list[str] | None:
         """The words a setting takes, when they are known for the installed slicer."""
         version = self.store.install.version or self.config.get("app_version")
-        if version != _MEASURED["slicer"] or key not in _MEASURED["settings"]:
+        if version not in _MEASURED["slicer"] or key not in _MEASURED["settings"]:
             return None
         return _MEASURED["settings"][key]["values"]
 

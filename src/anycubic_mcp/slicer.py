@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -25,6 +26,8 @@ from .presets import ID_KEY, PresetStore
 # The app installs its own crash handler, so a crash shows up either as a signal or as 128 + signal.
 # Its ordinary errors are small negative codes, seen as 156 to 255.
 _CRASH_CODES = range(129, 144)
+# Windows hands those small codes on as 32 bits without a sign, -50 as 4294967246.
+_NEGATIVE = 0xFFFFFF00
 _NOISE = ("[trace]", "calc_exclude_triangles", "run found error")
 
 
@@ -85,6 +88,9 @@ class Slicer:
     def _once(self, command: list[str], scratch: Path, job: Job, timeout: float) -> tuple[int, str]:
         data, log = scratch / "data", scratch / "log.txt"
         data.mkdir()
+        env = None
+        if sys.platform == "win32":  # it leaves copies of the model there when it crashes or is stopped
+            env = os.environ | {"TEMP": str(scratch), "TMP": str(scratch)}
         with open(log, "wb") as out:
             process = subprocess.Popen(
                 [command[0], "--datadir", str(data), *command[1:]],
@@ -92,8 +98,10 @@ class Slicer:
                 stdout=out,
                 stderr=out,
                 cwd=scratch,
+                env=env,
                 start_new_session=True,
             )
+            group = _group(process) if sys.platform == "win32" else None
             deadline = time.monotonic() + timeout
             try:
                 while process.poll() is None:
@@ -104,7 +112,10 @@ class Slicer:
             finally:
                 if process.poll() is None:
                     _kill(process)
-        return process.returncode, log.read_text("utf-8", "replace")
+                if group:
+                    _end(group)
+        code = process.returncode
+        return code & 0xFF if code >= _NEGATIVE else code, log.read_text("utf-8", "replace")
 
     def slice(self, source: Path, out: Path, plate: int, job: Job, export: bool, timeout: float) -> int:
         """Slice plate `plate` (0-based, -1 for all) into `out`."""
@@ -174,6 +185,39 @@ def _kill(process: subprocess.Popen) -> None:
     else:
         os.killpg(process.pid, signal.SIGKILL)
     process.wait()
+
+
+def _group(process: subprocess.Popen):
+    """A Windows job that takes the slicer, and whatever it starts, down with this server, however it ends."""
+    import win32job
+
+    group = win32job.CreateJobObject(None, "")
+    kind = win32job.JobObjectExtendedLimitInformation
+    limits = win32job.QueryInformationJobObject(group, kind)
+    limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    win32job.SetInformationJobObject(group, kind, limits)
+    try:
+        win32job.AssignProcessToJobObject(group, int(process._handle))
+    except win32job.error:  # it has ended already
+        return None
+    return group
+
+
+def _end(group) -> None:
+    """Stop what is left of a job, and wait, so that the files it had open can be deleted."""
+    import win32api
+    import win32con
+    import win32event
+    import win32job
+
+    left = []
+    for pid in win32job.QueryInformationJobObject(group, win32job.JobObjectBasicProcessIdList):
+        with contextlib.suppress(win32api.error):  # it has ended already
+            left.append(win32api.OpenProcess(win32con.SYNCHRONIZE, False, pid))
+    win32job.TerminateJobObject(group, 1)
+    for process in left:
+        win32event.WaitForSingleObject(process, 5000)
+    group.Close()
 
 
 def slice_warnings(sliced: Path, plate: int) -> list[str]:

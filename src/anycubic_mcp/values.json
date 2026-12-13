@@ -1,5 +1,8 @@
 {
- "slicer": "2.0.0.3",
+ "slicer": [
+  "2.0.0.3",
+  "2.0.0.7"
+ ],
  "settings": {
   "bottom_surface_pattern": {
    "values": [
