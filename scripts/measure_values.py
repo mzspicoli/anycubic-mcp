@@ -82,7 +82,7 @@ def main(project: Path) -> None:
                     return {chosen[0]: ""}
                 half = len(chosen) // 2
                 return ask(word, chosen[:half]) | ask(word, chosen[half:])
-            made = json.loads((base / "out.json").read_text())
+            made = json.loads((base / "out.json").read_text("utf-8"))
         return {k: ([*v, ""][0] if isinstance(v := made.get(k, ""), list) else v) for k in chosen}
 
     with ThreadPoolExecutor(6) as pool:
@@ -100,7 +100,7 @@ def main(project: Path) -> None:
                 "fallback": fallback[key],
                 **({"aliases": others} if others else {}),
             }
-    OUT.write_text(json.dumps({"slicer": config.get("app_version"), "settings": table}, indent=1) + "\n")
+    OUT.write_text(json.dumps({"slicer": [config.get("app_version")], "settings": table}, indent=1) + "\n")
     print(f"{len(table)} settings, {len(candidates)} words tried")
 
 

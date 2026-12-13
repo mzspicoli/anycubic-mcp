@@ -39,7 +39,7 @@ class Bench:
         self.count += 1
         path = self.folder / f"{self.count}.gcode"
         await self.call("project_export", path=str(path), plate=plate)
-        return reply, path.read_text()
+        return reply, path.read_text("utf-8")
 
 
 def bench(cube, folder, steps):

@@ -38,7 +38,7 @@ G2 X0 Y0 I-25 J0 E1
 @pytest.fixture
 def sample(tmp_path):
     path = tmp_path / "x.gcode"
-    path.write_text(SAMPLE)
+    path.write_text(SAMPLE, newline="\n")
     return path
 
 
@@ -66,7 +66,7 @@ def test_breakdown_is_scaled_to_the_progress_marks(sample):
 
 def test_unfinished_gcode_is_an_error(tmp_path):
     path = tmp_path / "cut.gcode"
-    path.write_text("; total layer number: 2\nG1 X1\n")
+    path.write_text("; total layer number: 2\nG1 X1\n", newline="\n")
     with pytest.raises(ToolError, match="incomplete"):
         gcode.summary(path)
 
@@ -78,7 +78,8 @@ def test_filament_changes_count_as_such(tmp_path):
         "; total layer number: 1\nM83\nM73 P0 R2 ; NormalR100s\n;LAYER_CHANGE\n;Z:0.2\n;TYPE:Outer wall\n"
         "G1 X0 Y0 F600\nG1 X100 E1\n; estimated printing time (normal mode) = 20s = 20.000\nT1\n"
         "M73 P30 R1 ; NormalR70s\n; estimated printing time (normal mode) = 1m 0s = 60.000\nG1 X0 E1\n"
-        "; total filament change = 1\n; estimated printing time (normal mode) = 1m 40s\n"
+        "; total filament change = 1\n; estimated printing time (normal mode) = 1m 40s\n",
+        newline="\n",
     )
     assert (gcode.summary(path)["time_s"], gcode.summary(path)["filament_changes"]) == (100, 1)
     result = gcode.breakdown(path)
@@ -93,7 +94,8 @@ def test_grams_are_those_of_the_printed_lines(tmp_path):
         "; total layer number: 1\nM83\n;LAYER_CHANGE\n;Z:0.2\n;TYPE:Outer wall\nG1 X0 Y0 F600\nG1 X100 E100\n"
         "G1 E-50\n;TYPE:Sparse infill\nG1 E50\nG1 X0 E100\nT1\n;TYPE:Outer wall\nG1 X100 E100\n"
         "; filament used [mm] = 250.00, 150.00\n; filament used [g] = 2.50, 3.00\n"
-        "; total filament change = 1\n; estimated printing time (normal mode) = 1m 40s\n"
+        "; total filament change = 1\n; estimated printing time (normal mode) = 1m 40s\n",
+        newline="\n",
     )
     grams = {f["type"]: f["filament_g"] for f in gcode.breakdown(path)["features"]}
     assert grams == {"Outer wall": 3.0, "Sparse infill": 1.0, "Filament change": 1.5}
@@ -110,7 +112,8 @@ def by_object(tmp_path, sequence="by object", changes=""):
         "; filament used [mm] = 100.00, 250.00\n; filament used [g] = 1.00, 2.50\n" + changes +
         "; estimated printing time (normal mode) = 1m 40s\n; CONFIG_BLOCK_START\n; filament_density = 1.25,1\n"
         "; flush_multiplier = 0.5\n; flush_volumes_matrix = 0,300,400,0\n"
-        f"; print_sequence = {sequence}\n"
+        f"; print_sequence = {sequence}\n",
+        newline="\n",
     )  # fmt: skip
     return path
 
@@ -128,7 +131,7 @@ def test_order_of_the_filaments(tmp_path):
 
 def test_a_long_order_is_cut(tmp_path):
     path = by_object(tmp_path)
-    path.write_text("T0\nT1\n" * 50 + path.read_text())
+    path.write_text("T0\nT1\n" * 50 + path.read_text(), newline="\n")
     found = gcode.summary(path)
     assert len(found["filament_order"]) == gcode.MOST_STRETCHES
     assert found["filament_changes"] == 101
@@ -148,7 +151,7 @@ def test_no_purge_is_made_up_for_objects_of_one_filament(tmp_path):
     path = by_object(tmp_path)
     text = path.read_text()
     inside = text[text.index("T1\nEXCLUDE") : text.index("; filament used")]
-    path.write_text(text.replace(inside, ""))
+    path.write_text(text.replace(inside, ""), newline="\n")
     rows = {f["type"]: f["filament_g"] for f in gcode.breakdown(path)["features"]}
     assert rows["Filament change"] == 0.25
 

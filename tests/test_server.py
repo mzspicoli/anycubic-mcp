@@ -1,18 +1,19 @@
 """The tools against a stand-in slicer, for what the real one does too rarely or too slowly to test."""
 
+import shutil
+import subprocess
 import sys
 import time
 
 import pytest
 from conftest import write_presets, write_project
+from test_protocol import Wire
 
 from anycubic_mcp import app, model_tools, server
 from anycubic_mcp.errors import ToolError
 from anycubic_mcp.slicer import crashed, explain
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="the stand-in slicer is a script with a shebang"
-)
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
 FAKE = '''#!{python}
 import json, os, signal, sys, time, zipfile
@@ -23,11 +24,15 @@ with state.open("ab") as f:  # a byte per run: two runs at once must not disturb
     f.write(b".")
 mode = Path({mode!r}).read_text()
 if mode == "hang": time.sleep(60)
-if mode == "crash" or (mode == "crash once" and runs == 0): os.kill(os.getpid(), signal.SIGTRAP)
+if mode == "crash" or (mode == "crash once" and runs == 0):
+    if sys.platform == "win32": os._exit(-0x3FFFFFFB)  # 0xC0000005, an access violation
+    os.kill(os.getpid(), signal.SIGTRAP)
 if mode == "refuse":
     print("[2026-01-01] [0x1] [error]   Layer height cannot exceed nozzle diameter.")
-    sys.exit(205)
-assert Path(args[args.index("--datadir") + 1]).is_dir()
+    sys.exit(-51)  # what the slicer returns; seen as 205, on Windows as 4294967245
+data = Path(args[args.index("--datadir") + 1])
+assert data.is_dir()
+if sys.platform == "win32": assert Path(os.environ["TEMP"]) == Path(os.environ["TMP"]) == data.parent
 out, plate = Path(args[args.index("--outputdir") + 1]), int(args[args.index("--slice") + 1])
 config = json.loads(zipfile.ZipFile(args[-1]).read("Metadata/project_settings.config"))
 height = float(config["layer_height"])
@@ -40,7 +45,7 @@ pattern = config["sparse_infill_pattern"].replace("banana", "grid")
 ; CONFIG_BLOCK_START
 ; layer_height = {{height}}
 ; sparse_infill_pattern = {{pattern}}
-""")
+""", newline="\\n")
 if "--export-3mf" in args: (out / "sliced.gcode.3mf").write_bytes(b"sliced")
 '''
 
@@ -51,8 +56,12 @@ def fake(tmp_path, monkeypatch):
     mode = tmp_path / "mode"
     mode.write_text("ok")
     binary = tmp_path / "fake-slicer"
-    binary.write_text(FAKE.format(python=sys.executable, state=str(tmp_path / "runs"), mode=str(mode)))
+    script = FAKE.format(python=sys.executable, state=str(tmp_path / "runs"), mode=str(mode))
+    binary.write_text(script, "utf-8")
     binary.chmod(0o755)
+    if sys.platform == "win32":  # no shebangs there
+        binary = tmp_path / "fake-slicer.cmd"
+        binary.write_text(f'@"{sys.executable}" "%~dp0fake-slicer" %*\n')
     session = app.Session(type(install)(binary, install.profiles, install.data_dir))
     monkeypatch.setattr(app, "_session", session)
     server.project_open(str(write_project(tmp_path / "in.3mf")))
@@ -89,7 +98,7 @@ def test_two_crashes_are_an_error(fake, tmp_path):
 
 def test_a_refusal_is_not_retried(fake, tmp_path):
     fake.write_text("refuse")
-    with pytest.raises(ToolError, match="cannot exceed nozzle diameter"):
+    with pytest.raises(ToolError, match=r"code 205\): Layer height cannot exceed nozzle diameter"):
         server.plate_slice()
     assert (tmp_path / "runs").stat().st_size == 1
 
@@ -102,6 +111,50 @@ def test_job_can_be_polled_and_cancelled(fake):
     started = time.monotonic()
     assert server.job_cancel(reply["job"])["status"] == "cancelled"
     assert time.monotonic() - started < 5
+
+
+@pytest.fixture
+def comparing(fake, tmp_path):
+    """A server of its own, in the middle of a comparison, and its temporary folder."""
+    install, temporary = app.session().install, tmp_path / "temporary"
+    temporary.mkdir()
+    shutil.copytree(install.profiles, install.data_dir / "system")
+    fake.write_text("hang")
+    wire = Wire(
+        ANYCUBIC_SLICER_BIN=str(install.binary),
+        ANYCUBIC_SLICER_DATA=str(install.data_dir),
+        **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary)),
+    )
+    wire.greet()
+    wire.call(1, "project_open", {"path": str(tmp_path / "in.3mf")})
+    wire.call(2, "object_arrange", {})
+    variants = {str(n): {"wall_loops": n} for n in (1, 2, 3)}
+    reply = wire.call(3, "plate_compare", {"variants": variants, "wait_s": 0})
+    assert "running" in reply["result"]["content"][0]["text"]
+    deadline = time.monotonic() + 20
+    while not (tmp_path / "runs").exists():
+        assert time.monotonic() < deadline, "nothing was sliced"
+        time.sleep(0.05)
+    yield wire, temporary
+    wire.watchdog.cancel()
+    wire.process.kill()
+
+
+def test_a_comparison_ends_with_the_client(comparing):
+    wire, temporary = comparing
+    assert wire.close() == 0
+    assert list(temporary.iterdir()) == []
+
+
+@windows
+def test_no_slicer_outlives_a_killed_server(comparing):
+    wire, temporary = comparing
+    wire.process.kill()
+    deadline = time.monotonic() + 10
+    while temporary.exists() and time.monotonic() < deadline:
+        shutil.rmtree(temporary, ignore_errors=True)  # fails while a slicer has its log open
+        time.sleep(0.1)
+    assert not temporary.exists()
 
 
 def test_numbers_asked_for_while_slicing(fake):
@@ -190,6 +243,36 @@ def test_paths(fake, tmp_path):
             server.project_export(path)
     with pytest.raises(ToolError, match="must end in"):
         server.project_export(str(tmp_path / "out.gcode.3mf"), format="3mf")
+
+
+@windows
+def test_a_file_in_use_is_named(fake, tmp_path):
+    target = tmp_path / "out.3mf"
+    server.project_export(str(target))
+    before = target.read_bytes()
+    with open(target, "rb"), pytest.raises(ToolError, match=r"out\.3mf.*another program"):
+        server.project_export(str(target), overwrite=True)
+    assert target.read_bytes() == before
+    assert not list(tmp_path.glob(".tmp-*"))
+
+
+def test_a_folder_that_takes_no_files(fake, tmp_path):
+    """On Windows, tempfile.mkstemp tries such a folder again and again, practically for ever."""
+    folder = tmp_path / "closed"
+    folder.mkdir()
+    everyone = "*S-1-1-0"
+    if sys.platform == "win32":
+        subprocess.run(["icacls", folder, "/deny", f"{everyone}:(WD)"], check=True, capture_output=True)
+    else:
+        folder.chmod(0o555)
+    try:
+        with pytest.raises(ToolError, match="Cannot write"):
+            server.project_export(str(folder / "out.3mf"))
+    finally:
+        if sys.platform == "win32":
+            subprocess.run(["icacls", folder, "/remove:d", everyone], check=True, capture_output=True)
+        else:
+            folder.chmod(0o755)
 
 
 def test_exit_codes():

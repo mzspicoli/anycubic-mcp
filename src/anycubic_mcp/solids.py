@@ -47,10 +47,26 @@ def union(parts: list[tuple[str, Mesh]], holes: list[tuple[str, Mesh]]) -> manif
     return solid
 
 
+def _front(solid: manifold3d.Manifold, normal: np.ndarray, distance: float) -> manifold3d.Manifold:
+    """A box over all of the solid that lies in front of a plane.
+
+    Manifold's split_by_plane makes the same box, but turns it by angles. With x64 Python on Windows for ARM the
+    C runtime gets those wrong (remquo leaves the quotient unset for 0), and the cut comes out slanted."""
+    low, high = np.array(solid.bounding_box()).reshape(2, 3)
+    size = np.linalg.norm((low + high) / 2 - normal * distance) + np.linalg.norm(high - low) / 2
+    level = np.hypot(normal[0], normal[1])
+    across = np.array([-normal[1], normal[0], 0.0]) / level if level else np.array([0.0, 1.0, 0.0])
+    axes = np.column_stack([normal, across, np.cross(normal, across)]) * size
+    return manifold3d.Manifold.cube([2, 2, 2], True).transform(
+        np.column_stack([axes, normal * (distance + size)])
+    )
+
+
 def cut(mesh: Mesh, name: str, normal: np.ndarray, distance: float) -> tuple[Mesh | None, Mesh | None]:
     """The pieces in front of and behind the plane of points p with p . normal = distance."""
     length = float(np.linalg.norm(normal))
-    front, back = _solid(mesh, name).split_by_plane((normal / length).tolist(), distance / length)
+    solid = _solid(mesh, name)
+    front, back = solid.split(_front(solid, normal / length, distance / length))
     return mesh_of(front), mesh_of(back)
 
 

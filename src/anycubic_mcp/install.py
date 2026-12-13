@@ -45,6 +45,8 @@ class Install:
     @cached_property
     def version(self) -> str | None:
         """The slicer's version where it can be read without starting it."""
+        if sys.platform == "win32":
+            return _file_version(self.binary)
         try:
             info = plistlib.loads((self.binary.parent.parent / "Info.plist").read_bytes())
             return info.get("CFBundleShortVersionString")
@@ -55,9 +57,22 @@ class Install:
         """The app's selected printer and active user preset folder. The file also holds account secrets,
         so nothing else from it is ever returned."""
         try:
-            conf = json.loads((self.data_dir / "AnycubicSlicerNext.conf").read_text("utf-8"))
+            text = (self.data_dir / "AnycubicSlicerNext.conf").read_text("utf-8")
+            conf, _ = json.JSONDecoder().raw_decode(text.lstrip())  # on Windows a checksum line follows
         except (OSError, ValueError):
             return {}
         folder = str((conf.get("app") or {}).get("preset_folder") or "default")
         printer = str((conf.get("presets") or {}).get("machine") or "")
         return {"user_folder": folder, "printer": printer}
+
+
+def _file_version(program: Path) -> str | None:
+    """The version text of a Windows program. The one kept as numbers says 2.0.0.0 for every 2.0 release."""
+    import win32api
+
+    try:
+        language, page = win32api.GetFileVersionInfo(str(program), r"\VarFileInfo\Translation")[0]
+        name = rf"\StringFileInfo\{language:04x}{page:04x}\FileVersion"
+        return win32api.GetFileVersionInfo(str(program), name) or None
+    except win32api.error:
+        return None

@@ -17,7 +17,7 @@ git clone https://github.com/mzspicoli/anycubic-mcp && cd anycubic-mcp && uv syn
 To try your copy in Claude Code:
 
 ```bash
-claude mcp add --scope user anycubic-mcp-dev -- uv run --directory "$PWD" anycubic-mcp
+claude mcp add --scope user anycubic-mcp-dev "--" uv run --directory "$PWD" anycubic-mcp
 ```
 
 ## Pull requests
