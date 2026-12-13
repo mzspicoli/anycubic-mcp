@@ -26,7 +26,7 @@ they do the same job. This page lists the differences, against the nightly of De
 | Tool | What it does |
 |---|---|
 | `plate_compare` | Slices several sets of settings and puts them side by side |
-| `object_analyze` | Finds overhangs, walls too thin to print and loose pieces |
+| `object_analyze` | Finds overhangs, parts that start in the air, walls too thin to print and loose pieces |
 | `plate_preview` | Draws the models or the sliced lines without the window |
 
 ## Possible, not built yet

@@ -1,7 +1,10 @@
-"""What the shape of an object says about printing it: overhangs, thin places, loose pieces, hold on the bed."""
+"""What the shape of an object says about printing it: overhangs, parts that start in the air, thin places, loose
+pieces, hold on the bed."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import manifold3d
@@ -9,14 +12,32 @@ import numpy as np
 
 from . import solids
 from .errors import ToolError
+from .gcode import Toolpath
 from .mesh import Mesh, open_edges, shells
 from .project import Object, Project, numbers, signed_volume
 
 ANGLES = (15, 30, 45)
 SECTIONS = 60
+LARGEST = 20
+SUPPORT_GAP = 1.2  # mm between a support and what it holds, in height
+SUPPORT_REACH = 1.0  # and sideways
+_SKIPPED = "Thin places and parts that start in the air were not looked for"
 
 
-def analyze(p: Project, obj: Object, instance: int) -> dict[str, Any]:
+@dataclass
+class _Piece:
+    """A piece of a layer with nothing of the object under it, in plate coordinates."""
+
+    z: float  # of its underside
+    area: float
+    box: np.ndarray
+    outlines: list[np.ndarray]
+
+
+def analyze(
+    p: Project, obj: Object, instance: int, sliced: Callable[[], Toolpath] | None = None
+) -> dict[str, Any]:
+    """sliced gives the moves of an up-to-date slice of the instance's plate, to look for supports in."""
     place = numbers(p.instance(obj, instance).item.get("transform"))
     solid_parts, holes = [], []
     for part in p.parts(obj):
@@ -37,10 +58,10 @@ def analyze(p: Project, obj: Object, instance: int) -> dict[str, Any]:
         try:
             solid = solids.union(solid_parts, holes)
         except ToolError as exc:
-            reply["warning"] = f"{exc} Thin places were not looked for."
+            reply["warning"] = f"{exc} {_SKIPPED}."
     else:
         listed = ", ".join(f"'{name}' ({n})" for name, n in broken[:5])
-        reply["warning"] = f"Open edges in {listed}: repair the mesh. Thin places were not looked for" + (
+        reply["warning"] = f"Open edges in {listed}: repair the mesh. {_SKIPPED}" + (
             ", and the holes of negative parts are not counted." if holes else "."
         )
     if solid is not None:
@@ -62,11 +83,20 @@ def analyze(p: Project, obj: Object, instance: int) -> dict[str, Any]:
         nozzle = _number(p, "nozzle_diameter") or 0.4
         line = _number(p, "outer_wall_line_width") or nozzle * 1.05
         reply["thin"] = _thin(solid, float(low[2]), float(high[2]), line)
+        own = p.object_overrides(obj)
+        height = _number(p, "layer_height", own) or 0.2
+        if _number(p, "raft_layers", own):
+            sliced = None  # a raft lifts the print, so its heights are not those of the model
+        plate = p.instance(obj, instance).plate
+        shift = p.plate_shift(plate) if plate is not None else np.zeros(2)
+        reply["starts_in_air"] = _in_the_air(
+            solid, float(low[2]), float(high[2]), first, height, line, shift, sliced
+        )
     return reply
 
 
-def _number(p: Project, key: str) -> float:
-    value = p.settings.config.get(key)
+def _number(p: Project, key: str, own: dict[str, str] | None = None) -> float:
+    value = (own or {}).get(key, p.settings.config.get(key))
     try:
         return float(value[0] if isinstance(value, list) else value)
     except (TypeError, ValueError, IndexError):
@@ -126,3 +156,81 @@ def _thin(solid: manifold3d.Manifold, low: float, high: float, line: float) -> l
             }
         rows.append(row)
     return rows
+
+
+def _in_the_air(
+    solid: manifold3d.Manifold,
+    low: float,
+    high: float,
+    first: float,
+    height: float,
+    line: float,
+    shift: np.ndarray,
+    sliced: Callable[[], Toolpath] | None,
+) -> dict[str, Any]:
+    """Places where a layer has a piece with nothing of the object under it."""
+    found: list[_Piece] = []
+    below = solid.slice(low + first / 2)
+    for bottom in np.arange(low + first, high, height):
+        section = solid.slice(float(bottom + height / 2))
+        for piece in section.decompose():
+            # What is smaller than a line in both directions is hardly printed.
+            if piece.area() >= line * line and (piece ^ below).is_empty():
+                outlines = [np.array(o) - shift for o in piece.to_polygons()]
+                box = np.array(piece.bounds()).reshape(2, 2) - shift
+                found.append(_Piece(float(bottom), piece.area(), box, outlines))
+        below = section
+    reply: dict[str, Any] = {"count": len(found)}
+    if not found:
+        return reply
+    held = _held(found, sliced()) if sliced else None
+    if held is not None:
+        reply["supported"] = sum(held)
+    reply["largest"] = []
+    for n in sorted(range(len(found)), key=lambda n: -found[n].area)[:LARGEST]:
+        row: dict[str, Any] = {
+            "z": round(found[n].z, 2),
+            "area_mm2": round(found[n].area, 2),
+            "position": [round(float(v), 2) for v in found[n].box.mean(axis=0)],
+        }
+        if held is not None:
+            row["supported"] = held[n]
+        reply["largest"].append(row)
+    return reply
+
+
+def _held(found: list[_Piece], t: Toolpath) -> list[bool]:
+    """Whether most of each piece has a support line just under it."""
+    kinds = [n for n, name in enumerate(t.kinds) if name.startswith("Support")]
+    chosen = np.flatnonzero(np.isin(t.kind, kinds) & (t.push > 0) & t.direction[:, :2].any(axis=1))
+    ends = t.ends[chosen]
+    starts = np.where(chosen[:, None] > 0, t.ends[chosen - 1], 0.0)
+    held = []
+    for piece in found:
+        low, high = piece.box - np.array([[SUPPORT_REACH], [-SUPPORT_REACH]])
+        near = (ends[:, 2] <= piece.z + 0.05) & (ends[:, 2] >= piece.z - SUPPORT_GAP)
+        a, b = starts[near, :2], ends[near, :2]
+        near = (np.maximum(a, b) >= low).all(axis=1) & (np.minimum(a, b) <= high).all(axis=1)
+        points = _points_in(piece)
+        covered = np.zeros(len(points), dtype=bool)
+        for one, two in zip(a[near], b[near], strict=True):
+            way = two - one
+            along = np.clip((points - one) @ way / max(float(way @ way), 1e-12), 0, 1)
+            covered |= np.linalg.norm(points - one - along[:, None] * way, axis=1) <= SUPPORT_REACH
+        held.append(bool(covered.mean() >= 0.5))
+    return held
+
+
+def _points_in(piece: _Piece) -> np.ndarray:
+    """Points spread over a piece, at least its corners."""
+    low, high = piece.box
+    step = max(0.2, float((high - low).max()) / 60)
+    x, y = (np.arange(low[i] + step / 2, high[i], step) for i in (0, 1))
+    grid = np.stack(np.meshgrid(x, y), axis=-1).reshape(-1, 2)
+    inside = np.zeros(len(grid), dtype=bool)
+    for outline in piece.outlines:
+        for (x1, y1), (x2, y2) in zip(outline, np.roll(outline, -1, axis=0), strict=True):
+            if y1 != y2:
+                cut = (y1 > grid[:, 1]) != (y2 > grid[:, 1])
+                inside ^= cut & (grid[:, 0] < x1 + (x2 - x1) * (grid[:, 1] - y1) / (y2 - y1))
+    return grid[inside] if inside.any() else np.vstack(piece.outlines)

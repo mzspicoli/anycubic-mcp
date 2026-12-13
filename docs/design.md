@@ -12,7 +12,7 @@ Everything is in `src/anycubic_mcp/`.
 | `project.py` | The 3MF: scene, placement, reading and writing |
 | `editing.py`, `solids.py` | Changes to the model; cutting and joining solids |
 | `sidecars.py` | Height ranges, layer heights, brim ears and layer G-code, which a 3MF keeps in files of their own |
-| `analysis.py` | Overhangs, thin walls, loose pieces |
+| `analysis.py` | Overhangs, parts that start in the air, thin walls, loose pieces |
 | `settings.py`, `values.json` | Settings, and the words each one accepts |
 | `presets.py`, `install.py` | Presets on disk; where the slicer is |
 | `slicer.py`, `jobs.py` | Running the slicer, retrying, cancelling; background jobs |
