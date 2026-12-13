@@ -30,6 +30,9 @@ already answers them.
    - `thin`: places narrower than one line are not printed at all. Scaling up or thickening the model is the cure.
    - `overhangs` below 30 degrees and supports off: check the preview before saying supports aren't needed. Ceilings
      that can be bridged are counted too.
+   - `starts_in_air`: places printed on nothing unless a support holds them. Run `object_analyze` again after step 5,
+     and `supported` says which ones are held. If large ones aren't, add a variant with `support_on_build_plate_only`
+     off: supports that start on the bed can't reach what hangs over the object itself.
    - A small `bed_contact_cm2` under a tall part: suggest a brim or `object_set_brim_ears`.
    - Several `pieces` in one object: ask if they should be separate (`object_split`).
 3. `settings_get` for `layer_height`, `wall_loops`, `sparse_infill_pattern`, `sparse_infill_density`,
@@ -63,7 +66,8 @@ They decide whether the print succeeds, and slicing can't tell you that.
 ## 5. Export
 
 1. `settings_set` with the chosen values, `plate_slice`, and check that the time matches the one in the table.
-2. `plate_preview` with `show: "slice"`: look at the top, at bridges and at what the supports hold.
+2. `object_analyze` once more if anything started in the air: nothing large should be left with `supported: false`.
+   `plate_preview` with `show: "slice"`: look at the top, at bridges and at what the supports hold.
 3. `project_export` to a new `.3mf` next to the original, unless the person wants G-code.
 
 Ask the person to open the result in the app and look at the preview before printing. If they come back with the real
