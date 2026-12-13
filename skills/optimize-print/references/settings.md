@@ -37,6 +37,11 @@ Four shapes on one printer, so take the direction and not the exact figure. What
 | Most things | 0.20 |
 | Functional parts, drafts | 0.24 to 0.28 |
 
+The preset for each height also has its own `overhang_*_speed`, `support_top_z_distance` and
+`support_bottom_z_distance`. A project made for another height keeps the old ones when only `layer_height` changes, so
+compare them with the preset of the new height. In a figure scene moved from 0.16 to 0.20 mm, taking them from the
+0.20 preset saved 17 minutes in 9 hours.
+
 A part with fine detail in one zone and plain sides elsewhere is a case for `object_set_variable_layer_height` or
 `object_set_height_ranges`. The slicer refuses both together with organic tree supports.
 
@@ -68,6 +73,9 @@ overhang area below 15, 30 and 45 degrees, measured the same way.
 
 - Trees suit figures and leave fewer marks. Under a wide flat overhang, try normal supports too: they were much faster
   and used more filament.
+- `support_on_build_plate_only` leaves out whatever hangs over the object itself, such as the roof beam of a scene on a
+  base. On one such scene, turning it off, with `support_critical_regions_only` on and support blockers over the faces,
+  cost 22 minutes in 9 hours. Of the 34 places of 1 mm² or more that started in the air, 33 were held instead of 20.
 - A lower angle leaves steeper places unsupported. Say so when you suggest it.
 - When supports take more than about a tenth of the print, try another orientation (`object_auto_orient`,
   `object_transform`) or a cut (`object_cut`) before tuning them.

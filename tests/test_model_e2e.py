@@ -496,6 +496,31 @@ def test_analysis_agrees_with_the_slicer(cube, tmp_path):
     bench(cube, tmp_path, steps)
 
 
+def test_parts_that_start_in_the_air_and_their_support(cube, tmp_path):
+    """Supports from the bed only leave out what hangs over the object itself."""
+
+    async def steps(call, b):
+        await call("object_add_primitive", shape="cube", size=[60, 40, 4], position=[130, 130])
+        await call("object_delete", objects=[0])
+        for size, position in (
+            ([10, 10, 30], [110, 130, 15]),
+            ([40, 10, 5], [125, 130, 27.5]),
+            ([6, 6, 10], [142, 130, 20]),
+        ):
+            await call("part_add", object=0, type="part", shape="cube", size=size, position=position)
+        found = (await call("object_analyze", object=0))["starts_in_air"]
+        assert found["count"] == 1 and "supported" not in found
+        assert found["largest"][0]["z"] == pytest.approx(15, abs=0.2)
+        await call("settings_set", values={"enable_support": True, "support_type": "normal(auto)"})
+        for bed_only, expected in ((True, 0), (False, 1)):
+            await call("settings_set", values={"support_on_build_plate_only": bed_only})
+            await b.slice()
+            found = (await call("object_analyze", object=0))["starts_in_air"]
+            assert found["supported"] == expected, bed_only
+
+    bench(cube, tmp_path, steps)
+
+
 def test_wall_thinner_than_a_line_is_not_printed(cube, tmp_path):
     async def steps(call, b):
         await call("object_add_primitive", shape="cube", size=[60, 0.3, 10], position=[130, 60])

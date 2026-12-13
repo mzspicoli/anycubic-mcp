@@ -15,5 +15,6 @@ First version.
 - Several plates and filaments.
 - Slice in the background, compare sets of settings, and see the time per line type.
 - Pictures of the plate and of the sliced layers.
-- `object_analyze` for overhangs, thin walls and loose pieces.
+- `object_analyze` for overhangs, thin walls, loose pieces, and parts that start in the air: where they are and, once
+  the plate is sliced, whether a support holds them.
 - The optional `optimize-print` skill.

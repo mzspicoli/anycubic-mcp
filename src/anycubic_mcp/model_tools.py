@@ -68,12 +68,21 @@ def object_analyze(object: ObjectIndex, instance: InstanceIndex = 0) -> dict[str
     with a slope below 15, 30 and 45 degrees from the bed and the heights where it is. The slicer's
     support_threshold_angle is measured the same way, so a higher one means more support; ceilings that could be
     bridged are counted. thin: percent of the horizontal sections narrower than one and than two wall lines, and
-    the worst height. bed_contact_cm2, pieces that do not touch, and whether the mesh is closed. Negative parts
-    are taken out first. Thin floors and roofs are not looked for. Some seconds for millions of triangles."""
+    the worst height. starts_in_air: pieces of a layer with nothing of the object under them, the largest first, with
+    the height of their underside and their centre on the plate: without a support they are printed on nothing. If the
+    plate has an up-to-date slice, supported says which of them have one under most of their area, except with a
+    raft. Pieces smaller than a line are left out, and layers of varying height are taken as layer_height.
+    bed_contact_cm2, pieces that do not touch, and whether the mesh is closed. Negative parts are taken out first.
+    Thin floors and roofs are not looked for. Up to half a minute for millions of triangles."""
     s = session()
     with s.lock:
         p = s.current()
-        return {"object": object, "instance": instance} | analysis.analyze(p, p.object(object), instance)
+        obj = p.object(object)
+        done = s.slices.get(p.instance(obj, instance).plate)
+        fresh = done and done.revision == p.revision
+        return {"object": object, "instance": instance} | analysis.analyze(
+            p, obj, instance, (lambda: gcode.toolpath(done.gcode)) if fresh else None
+        )
 
 
 @tool(idempotent=True)
