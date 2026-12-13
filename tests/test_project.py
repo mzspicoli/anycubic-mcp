@@ -8,7 +8,7 @@ from conftest import write_project
 from anycubic_mcp import archive, editing
 from anycubic_mcp.errors import ToolError
 from anycubic_mcp.mesh import read_meshes, write_stl
-from anycubic_mcp.project import Project, is_project
+from anycubic_mcp.project import Project, filament_of, is_project, metadata
 
 
 def placed(project, index, instance=0):
@@ -282,3 +282,60 @@ def test_undo_gives_back_every_kind_of_edit(open_project):
     for _ in range(3):
         p.redo()
     assert (len(p.objects()), p.settings.config["layer_height"], len(p.plates)) == (3, "0.12", 2)
+
+
+def joined_copies(p):
+    """One object whose two parts share a mesh, and with it the number the 3MF gives a part."""
+    p.clone([0], 1)
+    p.set_filament([0, 2], 2)
+    editing.assemble(p, [0, 2], "pair")
+    return next(o for o in p.objects() if o.name == "pair")
+
+
+def test_parts_that_share_a_mesh_have_settings_of_their_own(open_project):
+    p = open_project(filament_colour=["#FFFFFF", "#000000"], filament_settings_id=["PLA @A", "PLA @A"])
+    pair = joined_copies(p)
+    assert len({part.id for part in p.parts(pair)}) == 1
+    p.set_filament([pair.index], 1, part=0)
+    assert [filament_of(part.settings) for part in p.parts(pair)] == [1, 2]
+    p.set_filament([pair.index], 1)
+    assert [metadata(part.settings, "extruder") for part in p.parts(pair)] == [None, None]
+
+
+def test_one_of_two_parts_that_share_a_mesh_can_be_deleted(open_project):
+    p = open_project(filament_colour=["#FFFFFF", "#000000"], filament_settings_id=["PLA @A", "PLA @A"])
+    pair = joined_copies(p)
+    p.set_filament([pair.index], 1, part=0)
+    editing.delete_part(p, pair, 1)
+    assert [filament_of(part.settings) for part in p.parts(p.object(pair.index))] == [1]
+
+
+def test_copies_the_file_describes_once_get_settings_each(open_project):
+    p = open_project(filament_colour=["#FFFFFF", "#000000"], filament_settings_id=["PLA @A", "PLA @A"])
+    pair = joined_copies(p)
+    pair.settings.remove(pair.settings.findall("part")[1])
+    p.set_filament([pair.index], 1, part=1)
+    assert [filament_of(part.settings) for part in p.parts(pair)] == [2, 1]
+
+
+def test_reorder(open_project, store, tmp_path):
+    p = open_project(boxes=((10, 10, 10), (20, 20, 20), (30, 30, 30)))
+    p.extras.ranges[p.object(0).id] = []
+    before = {o.name: p.bounds(o, o.instances[0]) for o in p.objects()}
+    p.reorder([2, 0, 1])
+    p.write(tmp_path / "out.3mf")
+    (tmp_path / "again").mkdir()
+    read = Project(tmp_path / "out.3mf", tmp_path / "again", store)
+    assert [o.name for o in read.objects()] == ["box 2", "box 0", "box 1"]
+    for obj in read.objects():
+        assert np.allclose(read.bounds(obj, obj.instances[0]), before[obj.name])
+    p.undo()
+    assert [o.name for o in p.objects()] == ["box 0", "box 1", "box 2"]
+
+
+@pytest.mark.parametrize("order", [[0], [0, 0], [0, 1, 2], [0, 5]])
+def test_reorder_wants_every_object_once(open_project, order):
+    p = open_project()
+    with pytest.raises(ToolError, match="once"):
+        p.reorder(order)
+    assert p.revision == 0

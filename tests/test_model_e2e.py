@@ -560,3 +560,43 @@ def test_split_keeps_the_names_of_parts(cube, tmp_path):
         assert [o["name"] for o in (await call("object_list"))["objects"]] == ["box", "lid"]
 
     bench(cube, tmp_path, steps)
+
+
+def test_filament_of_parts_that_are_copies(cube, tmp_path):
+    async def steps(call, b):
+        await call("filament_add", colour="#00FF00")
+        await call("object_clone", objects=[0], arrange=False)
+        places = [{"object": 0, "position": [90, 130]}, {"object": 1, "position": [170, 130]}]
+        await call("object_transform_many", moves=places)
+        pair = (await call("object_assemble", objects=[0, 1]))["object"]
+        await call("object_set_filament", objects=[pair], part=0, filament_slot=2)
+        reply, text = await b.slice()
+        body = [m for m in moves(text) if m.type == "Outer wall"]
+        assert {m.tool for m in body if m.x < 110} == {2}
+        assert {m.tool for m in body if m.x > 150} == {1}
+        assert list(reply["object_filaments"].values()) == [[1, 2]]
+        await call("object_set_filament", objects=[pair], filament_slot=2)
+        assert {m.tool for m in moves((await b.slice())[1])} == {2}
+
+    bench(cube, tmp_path, steps)
+
+
+def test_order_and_purge_one_object_after_another(cube, tmp_path):
+    async def steps(call, b):
+        await call("filament_add", colour="#00FF00")
+        await call("object_clone", objects=[0], arrange=False)
+        places = [{"object": 0, "position": [60, 60]}, {"object": 1, "position": [200, 200]}]
+        await call("object_transform_many", moves=places)
+        await call("object_set_filament", objects=[1], filament_slot=2)
+        await call("settings_set", values={"print_sequence": "by object", "enable_prime_tower": 0})
+        first = lambda text: next(m for m in moves(text) if m.type == "Outer wall").x
+        reply, text = await b.slice()
+        assert first(text) < 100
+        assert [row["slot"] for row in reply["filament_order"]] == [1, 2]
+        assert (reply["filament_changes"], reply["purge_between_objects_g"] > 0.1) == (1, True)
+        await call("object_reorder", order=[1, 0])
+        reply, text = await b.slice()
+        assert first(text) > 160
+        assert [row["slot"] for row in reply["filament_order"]] == [2, 1]
+
+    bench(cube, tmp_path, steps)

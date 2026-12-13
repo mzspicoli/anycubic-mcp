@@ -99,12 +99,12 @@ To get a newer version later, add `--refresh` after `uvx` once.
 
 ## Tools
 
-There are 51. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
+There are 53. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
 
 | | |
 |---|---|
 | Files | `project_open`, `project_import` (STL, OBJ, 3MF), `project_export` (G-code, `.gcode.3mf`, `.3mf`, STL) |
-| Placing things | `object_list`, `object_transform`, `object_arrange`, `object_auto_orient`, `object_clone`, `object_delete`, `object_mirror`, `object_rename`, `object_set_printable` |
+| Placing things | `object_list`, `object_transform`, `object_transform_many`, `object_arrange`, `object_auto_orient`, `object_clone`, `object_delete`, `object_mirror`, `object_rename`, `object_reorder`, `object_set_printable` |
 | Changing shapes | `object_cut`, `object_split`, `object_assemble`, `object_simplify`, `object_add_primitive` |
 | Checking a model | `object_analyze` (overhangs, parts that start in the air, walls too thin to print, loose pieces) |
 | Holes, modifiers, support blockers | `part_add`, `part_change_type`, `part_delete`, `part_boolean` |
