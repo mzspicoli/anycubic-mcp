@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import write_box_stl
+from conftest import FACES, box, write_box_stl
 
 from anycubic_mcp import mesh
 
@@ -127,6 +127,9 @@ def test_no_peg_keeps_the_volume(tmp_path):
         ([*MIDDLE, "--height", "14.5"], "smaller --height"),
         ([*MIDDLE, "--size", "-1"], "above 0"),
         ([*MIDDLE, "--names", "a", "a"], "choose others"),
+        ([*MIDDLE, "--names", "Body", "body"], "choose others"),
+        ([*MIDDLE, "--names", "a/b", "c"], "not a path"),
+        (["--point", "nan", "0", "0", "--normal", "0", "0", "1"], "ordinary numbers"),
     ],
 )
 def test_refusals_write_nothing(tmp_path, extra, reason):
@@ -158,3 +161,65 @@ def test_bad_files_are_named(tmp_path, name):
     assert code == 1
     assert name in said
     assert "Traceback" not in said
+
+
+def scene(path, transform="1 0 0 0 1 0 0 0 1 100 50 15", other=None):
+    """A 20 x 20 x 30 box as a project, with a second box on its side that is a part of the given kind."""
+    names = {"1": "normal_part", "2": other} if other else {"1": "normal_part"}
+    points = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in box(20, 20, 30))
+    faces = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in FACES)
+    mesh_of = f"<mesh><vertices>{points}</vertices><triangles>{faces}</triangles></mesh>"
+    meshes = "".join(f'<object id="{i}">{mesh_of}</object>' for i in names)
+    parts = "".join(
+        f'<component objectid="{i}" transform="1 0 0 0 1 0 0 0 1 {30 * n} 0 0"/>' for n, i in enumerate(names)
+    )
+    kinds = "".join(f'<part id="{i}" subtype="{kind}"></part>' for i, kind in names.items())
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "3D/3dmodel.model",
+            f'<model><resources>{meshes}<object id="9"><components>{parts}</components></object></resources>'
+            f'<build><item objectid="9" transform="{transform}"/></build></model>',
+        )
+        archive.writestr(
+            "Metadata/model_settings.config", f'<config><object id="9">{kinds}</object></config>'
+        )
+    return path
+
+
+CENTRE = ["--point", "100", "50", "15", "--normal", "0", "0", "1"]
+
+
+def test_mirrored_object(tmp_path):
+    model = scene(tmp_path / "m.3mf", "-1 0 0 0 1 0 0 0 1 100 50 15")
+    code, said = run("cut", model, *CENTRE, "--peg", "none", "--out", tmp_path / "o")
+    assert code == 0, said
+    assert volume(load(tmp_path / "o/top.stl")) == pytest.approx(6000, rel=0.001)
+
+
+@pytest.mark.parametrize("kind", ["modifier_part", "support_blocker", "support_enforcer"])
+def test_parts_that_are_not_plastic_are_left_out(tmp_path, kind):
+    model = scene(tmp_path / "m.3mf", other=kind)
+    code, said = run("cut", model, *CENTRE, "--peg", "none", "--out", tmp_path / "o")
+    assert code == 0, said
+    total = sum(volume(load(tmp_path / f"o/{name}.stl")) for name in ("base", "top"))
+    assert total == pytest.approx(12000, rel=0.001)
+
+
+def test_object_with_a_hole_part_is_refused(tmp_path):
+    code, said = run(
+        "cut", scene(tmp_path / "m.3mf", other="negative_part"), *CENTRE, "--out", tmp_path / "o"
+    )
+    assert code == 1
+    assert "part_boolean" in said
+
+
+def test_existing_files_are_replaced_only_when_told(tmp_path):
+    model = write_box_stl(tmp_path / "box.stl", 20, 20, 30)
+    (tmp_path / "bed_top.stl").write_text("mine")
+    code, said = run("cut", model, *MIDDLE, "--out", tmp_path)
+    assert code == 1
+    assert "bed_top.stl" in said
+    assert (tmp_path / "bed_top.stl").read_text() == "mine"
+    assert not (tmp_path / "base.stl").exists()
+    assert run("cut", model, *MIDDLE, "--out", tmp_path, "--overwrite")[0] == 0
+    assert (tmp_path / "bed_top.stl").stat().st_size > 84

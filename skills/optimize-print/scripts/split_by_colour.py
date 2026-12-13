@@ -9,12 +9,14 @@
 
   uv run split_by_colour.py cut model.3mf --point X Y Z --normal X Y Z --out FOLDER [--object N]
       [--peg square|round|none] [--size 5] [--height 3] [--clearance 0.1] [--wall 0.84] [--names base top]
+      [--overwrite]
       Cut along the plane, only inside the outline nearest to the point: other places the plane goes through stay
       whole. The base gets the peg, the top gets the hole, and the fit is checked. FOLDER/NAME.stl keeps the
       position of the model, for the next cut. FOLDER/bed_NAME.stl is the one to print: the top lies on its cut.
 
 The normal points to the part that comes off (the top). If that is the wrong side, change its three signs. Lengths are
-in mm and the clearance is per side. The parts come out without paint. Nothing is written over the model.
+in mm and the clearance is per side. The parts come out without paint. The model is never
+replaced.
 """
 
 from __future__ import annotations
@@ -48,6 +50,13 @@ def matrix(tag: str) -> np.ndarray:
     return np.array([float(x) for x in text.split()]).reshape(4, 3)
 
 
+def part_kinds(settings: str, number: str) -> dict[str, str]:
+    """What each part of an object is to the slicer: normal_part, modifier_part, support_blocker..."""
+    body = re.search(rf'<object\b[^>]*\bid="{re.escape(number)}".*?</object>', settings, re.DOTALL)
+    parts = re.findall(r"<part\b[^>]*>", body[0]) if body else []
+    return {attribute(part, "id"): attribute(part, "subtype") for part in parts}
+
+
 def read_3mf(path: str, index: int) -> tuple[np.ndarray, np.ndarray, list[str]]:
     """Corners, triangles and paint code of each triangle of one object, as it stands on the plate."""
     corners, triangles, paint = [], [], []
@@ -61,6 +70,13 @@ def read_3mf(path: str, index: int) -> tuple[np.ndarray, np.ndarray, list[str]]:
             if not body:
                 sys.exit(f"object {number} is missing in {path}")
             for component in re.findall(r"<component\b[^>]*>", body[0]):
+                kind = kinds.get(attribute(component, "objectid")) if number == whole else None
+                if kind == "negative_part":
+                    sys.exit(
+                        "the object has a part that is a hole: make it real with part_boolean, export, and cut that"
+                    )
+                if kind not in (None, "", "normal_part"):
+                    continue  # a modifier or a support blocker is no plastic
                 other = attribute(component, "p:path")
                 collect(
                     text(other) if other else document,
@@ -76,16 +92,20 @@ def read_3mf(path: str, index: int) -> tuple[np.ndarray, np.ndarray, list[str]]:
             faces = re.findall(r"<triangle\b[^>]*>", body[0])
             so_far = sum(map(len, corners))
             corners.append(placed)
-            triangles.append(
-                np.array([[int(attribute(f, v)) for v in ("v1", "v2", "v3")] for f in faces]) + so_far
-            )
+            numbers = np.array([[int(attribute(f, v)) for v in ("v1", "v2", "v3")] for f in faces])
+            if np.prod([np.linalg.det(placement[:3]) for placement in placements]) < 0:
+                numbers = numbers[:, ::-1]  # mirrored: without this the mesh would be inside out
+            triangles.append(numbers + so_far)
             paint.extend(attribute(f, "paint_color") for f in faces)
 
         root = text("3D/3dmodel.model")
         items = re.findall(r"<item\b[^>]*>", root)
         if not 0 <= index < len(items):
             sys.exit(f"the file has {len(items)} object(s), counted from 0")
-        collect(root, attribute(items[index], "objectid"), [matrix(items[index])])
+        whole = attribute(items[index], "objectid")
+        settings = "Metadata/model_settings.config"
+        kinds = part_kinds(text(settings), whole) if settings in archive.namelist() else {}
+        collect(root, whole, [matrix(items[index])])
     if not corners:
         sys.exit("the object has no mesh")
     return np.vstack(corners), np.vstack(triangles), paint
@@ -315,12 +335,22 @@ def add_peg(
 
 
 def cut(args: argparse.Namespace) -> None:
+    numbers = [*args.point, *args.normal, args.size, args.height, args.clearance, args.wall]
+    if not np.isfinite(numbers).all():
+        sys.exit("the measures must be ordinary numbers")
     if min(args.size, args.height) <= 0 or min(args.clearance, args.wall) < 0:
         sys.exit("--size and --height must be above 0, --clearance and --wall 0 or more")
-    folder = Path(args.out)
+    if any(re.search(r'[\\/:*?"<>|]', name) or not name.strip(". ") for name in args.names):
+        sys.exit("--names takes two plain names, not a path")
+    folder, model = Path(args.out), Path(args.model)
     targets = [folder / f"{prefix}{name}.stl" for name in args.names for prefix in ("", "bed_")]
-    if len(set(targets)) < 4 or any(target.resolve() == Path(args.model).resolve() for target in targets):
+    taken = [target for target in targets if target.exists()]
+    twice = len({target.name.casefold() for target in targets}) < len(targets)
+    if twice or (model.exists() and any(target.samefile(model) for target in taken)):
         sys.exit("these --names would write one file over another: choose others")
+    if taken and not args.overwrite:
+        there = ", ".join(target.name for target in taken)
+        sys.exit(f"{folder} already has {there}: choose other --names, or add --overwrite")
 
     if args.model.lower().endswith(".3mf"):
         corners, triangles, _ = read_3mf(args.model, args.object)
@@ -391,6 +421,9 @@ def main() -> None:
     command.add_argument("--clearance", type=float, default=0.1, help="gap on each side of the peg")
     command.add_argument("--wall", type=float, default=0.84, help="least wall around the hole, at the cut")
     command.add_argument("--names", nargs=2, default=["base", "top"], metavar=("BASE", "TOP"))
+    command.add_argument(
+        "--overwrite", action="store_true", help="replace parts that are already in the folder"
+    )
     args = parser.parse_args()
     try:
         args.run(args)
