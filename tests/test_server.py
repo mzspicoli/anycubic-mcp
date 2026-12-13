@@ -16,9 +16,10 @@ from anycubic_mcp.slicer import crashed, explain
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
 FAKE = '''#!{python}
-import json, os, signal, sys, time, zipfile
+import json, os, signal, sys, tempfile, time, zipfile
 from pathlib import Path
 args, state = sys.argv[1:], Path({state!r})
+(Path(tempfile.gettempdir()) / "anycubicslicer_model").mkdir(exist_ok=True)  # stays behind if it is stopped
 with state.open("ab") as f:  # a byte per run: two runs at once must not disturb each other
     runs = f.tell()
     f.write(b".")
@@ -32,7 +33,7 @@ if mode == "refuse":
     sys.exit(-51)  # what the slicer returns; seen as 205, on Windows as 4294967245
 data = Path(args[args.index("--datadir") + 1])
 assert data.is_dir()
-if sys.platform == "win32": assert Path(os.environ["TEMP"]) == Path(os.environ["TMP"]) == data.parent
+assert all(Path(os.environ[name]) == data.parent for name in ("TMPDIR", "TEMP", "TMP"))
 out, plate = Path(args[args.index("--outputdir") + 1]), int(args[args.index("--slice") + 1])
 config = json.loads(zipfile.ZipFile(args[-1]).read("Metadata/project_settings.config"))
 height = float(config["layer_height"])

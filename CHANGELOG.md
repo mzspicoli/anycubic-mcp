@@ -30,4 +30,5 @@ First version.
 - On Windows: the presets and the printer selected in the app were not found, an ordinary refusal was reported as a
   crash, exporting to a protected folder never ended, and `object_cut` cut at a slant on ARM computers.
 - Closing the client during `plate_compare` stops the slicer at once.
+- A slicer that is stopped or crashes no longer leaves a copy of the model in the temporary folder.
 - A file that cannot be written is named, with the likely reasons.
