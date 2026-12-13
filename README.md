@@ -99,7 +99,7 @@ To get a newer version later, add `--refresh` after `uvx` once.
 
 ## Tools
 
-There are 51. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
+There are 53. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
 
 | | |
 |---|---|
