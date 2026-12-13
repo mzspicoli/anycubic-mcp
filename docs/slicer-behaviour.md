@@ -25,6 +25,9 @@ Measured with 2.0.0.3 on macOS (Apple Silicon) in December 2026. Each point shap
   printer's pause command.
 - **The filament used includes the purge at colour changes**, which no printed line shows. In the G-code it is the
   difference between the stated total and the lines.
+- **Printing one object after another, the purge between two of them is in no total**, and the changes are not counted.
+  Four objects of one colour each were given 12.81 g; `purge_between_objects_g` adds an estimate of 0.73 g, worked out
+  from the purge volumes. For changes inside an object the same sum came within 7% of the slicer's weight.
 
 ## Crashes
 
@@ -68,6 +71,8 @@ has `repeats` for that.
 - Per plate: `print_sequence`, `first_layer_print_sequence`, `spiral_mode` (the word `true`; `1` is ignored) and
   `bed_type`, of which only Cool Plate, High Temp Plate and Textured PEI Plate survive on a Kobra X.
 - Filaments with incompatible nozzle temperatures on one plate are refused with 194, a plate without objects with 206.
+- Parts with the same mesh share its number in `model_settings.config`. The slicer reads their settings in the order
+  they are listed, one entry per copy.
 
 ## Useful facts
 

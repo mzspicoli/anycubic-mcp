@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import mmap
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,10 +58,62 @@ def summary(path: Path) -> dict[str, Any]:
         ]
     if changes := int(find(r"^; total filament change = (\d+)$") or 0):
         result["filament_changes"] = changes
+    result = _filament_use(path) | result
     if height := find(r"^; max_z_height: ([\d.]+)", head):
         result["max_z"] = float(height)
     if count := find(r"^; model_instances: (\d+)", head):
         result["instances"] = int(count)
+    return result
+
+
+MOST_STRETCHES = 20
+_EVENT = re.compile(rb"^(?:T(\d+)|EXCLUDE_OBJECT_(START|END)(?: NAME=(\S+))?)", re.MULTILINE)
+
+
+def _filament_use(path: Path) -> dict[str, Any]:
+    """Which filament prints what, in order. The slicer states no changes when objects print one by one, and leaves
+    the purge between two of them out of its weights."""
+    order: list[dict[str, Any]] = []
+    objects: dict[str, set[int]] = {}
+    between: list[tuple[int, int]] = []  # changes from one object to another
+    slot, current, last, pending = None, None, None, None
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        for event in _EVENT.finditer(data):
+            if event[1] is not None:
+                new = int(event[1]) + 1
+                if new == slot:
+                    continue
+                if slot is not None:
+                    pending = (slot, new)
+                slot = new
+                order.append({"slot": slot, "objects": []})
+                name = current
+            elif event[2] == b"END":
+                current = None
+                continue
+            else:
+                name = current = (event[3] or b"").decode("utf-8", "replace")
+                if pending and last not in (None, name):
+                    between.append(pending)
+                pending, last = None, name
+            if name and slot is not None:
+                objects.setdefault(name, set()).add(slot)
+                if name not in order[-1]["objects"]:
+                    order[-1]["objects"].append(name)
+    if len(order) < 2:
+        return {}
+    result: dict[str, Any] = {"filament_changes": len(order) - 1, "filament_order": order[:MOST_STRETCHES]}
+    result["object_filaments"] = {name: sorted(slots) for name, slots in objects.items()}
+    used = config(path)
+    if between and used.get("print_sequence") == "by object":
+        try:
+            flush = [float(v) for v in used["flush_volumes_matrix"].split(",")]
+            density = [float(v) for v in used["filament_density"].split(",")]
+            share = float(used["flush_multiplier"]) / 1000
+            purge = sum(flush[(a - 1) * len(density) + b - 1] * density[b - 1] * share for a, b in between)
+            result["purge_between_objects_g"] = round(purge, 2)
+        except (KeyError, ValueError, IndexError):
+            pass
     return result
 
 
@@ -268,6 +321,10 @@ def breakdown(path: Path) -> dict[str, Any]:
             per_layer[layer] += wait
     total = time_.sum() + idle or 1.0
     purged = max(0.0, stated["filament_g"] - float(grams.sum())) if "filament_changes" in stated else 0.0
+    if "purge_between_objects_g" in stated:
+        if all(len(slots) == 1 for slots in stated["object_filaments"].values()):
+            purged = 0.0  # no change the slicer weighs
+        purged += stated["purge_between_objects_g"]
     rows = [
         (t.kinds[k], float(time_[k]), float(far[k]), float(grams[k])) for k in range(count) if time_[k] > 0
     ]

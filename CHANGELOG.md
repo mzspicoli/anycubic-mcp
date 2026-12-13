@@ -17,4 +17,12 @@ First version.
 - Pictures of the plate and of the sliced layers.
 - `object_analyze` for overhangs, thin walls, loose pieces, and parts that start in the air: where they are and, once
   the plate is sliced, whether a support holds them.
+- `object_transform_many` moves several objects at once; `object_reorder` sets the order they print in.
+- A slice says which filament prints each object and in what order, and estimates the purge between objects printed
+  one by one, which the slicer leaves out of its weight.
 - The optional `optimize-print` skill.
+
+### Fixed
+
+- Parts that are copies of each other have settings of their own. A filament or setting given to one of them, or to
+  the whole object, went to the last copy only.

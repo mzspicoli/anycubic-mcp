@@ -16,6 +16,7 @@ import re
 import shutil
 import uuid
 import zipfile
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -347,13 +348,25 @@ class Project:
         return objects[index]
 
     def parts(self, obj: Object) -> list[Part]:
-        config = {p.get("id"): p for p in obj.settings.findall("part")}
+        # Parts with the same mesh share its number, so their settings are told apart by their order.
+        config: dict[str, list[etree._Element]] = {}
+        for entry in obj.settings.findall("part"):
+            config.setdefault(entry.get("id"), []).append(entry)
+        seen: Counter[str] = Counter()
         result = []
         for component in obj.element.iterfind(f"{CORE}components/{CORE}component"):
             part_id = component.get("objectid")
-            settings = config.get(part_id)
-            if settings is None:
-                settings = etree.SubElement(obj.settings, "part", id=part_id, subtype="normal_part")
+            known = config.setdefault(part_id, [])
+            if seen[part_id] == len(known):
+                settings = (
+                    copy.deepcopy(known[-1])
+                    if known
+                    else etree.Element("part", id=part_id, subtype="normal_part")
+                )
+                obj.settings.append(settings)
+                known.append(settings)
+            settings = known[seen[part_id]]
+            seen[part_id] += 1
             label = metadata(settings, "name")
             name = label.get("value") if label is not None else obj.name
             result.append(Part(part_id, name, component, settings))
@@ -731,6 +744,26 @@ class Project:
                 entry.getparent().remove(entry)
         self.touch()
         return [o.name for o in doomed]
+
+    def reorder(self, order: list[int]) -> None:
+        """Put the objects in another order, which is the one they print in one by one."""
+        objects = self.objects()
+        if sorted(order) != list(range(len(objects))):
+            raise ToolError(f"order must name each of the {len(objects)} objects once (0-based).")
+        chosen = [objects[i] for i in order]
+        ranks = {obj.id: n for n, obj in enumerate(chosen)}
+        for obj in chosen:
+            self.resources.append(obj.element)
+            for inst in obj.instances:
+                self.build.append(inst.item)
+        for n, obj in enumerate(chosen):
+            self.model_settings.insert(n, obj.settings)
+        for plate in self.plates:
+            entries = plate.findall("model_instance")
+            entries.sort(key=lambda e: ranks.get(metadata(e, "object_id").get("value"), len(ranks)))
+            for entry in entries:
+                plate.append(entry)
+        self.touch()
 
     def set_printable(self, indices: list[int], printable: bool) -> None:
         for obj in [self.object(i) for i in indices]:

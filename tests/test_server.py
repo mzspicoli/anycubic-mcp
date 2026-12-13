@@ -6,7 +6,7 @@ import time
 import pytest
 from conftest import write_presets, write_project
 
-from anycubic_mcp import app, server
+from anycubic_mcp import app, model_tools, server
 from anycubic_mcp.errors import ToolError
 from anycubic_mcp.slicer import crashed, explain
 
@@ -239,3 +239,23 @@ def test_a_suggested_preset_fits_the_printer(fake):
 def test_first_layer_temperature_is_named(fake):
     notes = server.settings_set({"nozzle_temperature": 210})["notes"]
     assert any("keeps 230" in n and "nozzle_temperature_initial_layer" in n for n in notes), notes
+
+
+def test_several_moves_are_one_step(fake):
+    places = lambda: [o["instances"][0]["position"][:2] for o in server.object_list()["objects"]]
+    before = places()
+    made = server.object_transform_many(
+        [{"object": 0, "position": [40, 50]}, {"object": 1, "position": [90, 60], "rotate": [0, 0, 90]}]
+    )
+    assert [o["instances"][0]["position"][:2] for o in made["objects"]] == [[40, 50], [90, 60]]
+    with pytest.raises(ToolError, match="no object 9"):
+        server.object_transform_many(
+            [{"object": 0, "position": [10, 10]}, {"object": 9, "position": [20, 20]}]
+        )
+    assert places() == [[40, 50], [90, 60]]
+    model_tools.undo()
+    assert places() == before
+
+
+def test_reorder_gives_the_new_list(fake):
+    assert [o["name"] for o in server.object_reorder([1, 0])["objects"]] == ["box 1", "box 0"]

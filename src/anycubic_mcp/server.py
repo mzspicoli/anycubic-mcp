@@ -8,10 +8,11 @@ import signal
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NotRequired
 
 from mcp.server.mcpserver import Image
 from pydantic import Field
+from typing_extensions import TypedDict
 
 from . import __version__, archive, gcode, render
 from .app import (
@@ -297,6 +298,46 @@ def object_transform(
             return p.transform(
                 p.object(object), instance, mode, translate, position, rotate, scale, size, drop_to_bed
             )
+
+
+class Placement(TypedDict):
+    object: int
+    instance: NotRequired[int]
+    mode: NotRequired[Literal["relative", "absolute"]]
+    translate: NotRequired[list[float]]
+    position: NotRequired[list[float]]
+    rotate: NotRequired[list[float]]
+    scale: NotRequired[float | list[float]]
+    size: NotRequired[list[float | None]]
+    drop_to_bed: NotRequired[bool]
+
+
+@tool()
+def object_transform_many(
+    moves: Annotated[list[Placement], Field(min_length=1, max_length=200)],
+) -> dict[str, Any]:
+    """Move, turn or resize several objects in one step: each move names an object and takes what
+    object_transform takes, except plate. If one of them is wrong, nothing moves."""
+    s = session()
+    with s.lock:
+        p = s.current()
+        with p.atomic():
+            for move in moves:
+                how = dict(move)
+                p.transform(p.object(how.pop("object")), **how)
+        rows = p.describe()
+        return {"objects": [rows[i] for i in dict.fromkeys(m["object"] for m in moves)]}
+
+
+@tool(idempotent=True)
+def object_reorder(order: ObjectIndexes) -> dict[str, Any]:
+    """Put the objects in another order: order lists every index once, first to last. With print_sequence
+    "by object" they print in that order. Indices change with it."""
+    s = session()
+    with s.lock:
+        p = s.current()
+        p.reorder(order)
+        return {"objects": [{"index": o.index, "name": o.name} for o in p.objects()]}
 
 
 @tool()
@@ -731,7 +772,9 @@ def plate_slice_stats(
     offset: Offset = 0,
     limit: Limit = 100,
 ) -> dict[str, Any]:
-    """Numbers of a plate's up-to-date slice. The summary is the slicer's own. features (default): seconds, share,
+    """Numbers of a plate's up-to-date slice. The summary is the slicer's own, except object_filaments (the slots
+    each object prints with), filament_order (the first 20 stretches) and purge_between_objects_g, an estimate of
+    what filament_g leaves out when objects print one by one. features (default): seconds, share,
     length and grams per line type, with the filament purged at colour changes under "Filament change"; layers: Z and seconds per layer, paged. Those seconds are worked out from the
     moves and scaled to add up to time_s: against the app's table, the large types are within 6% and small ones
     made of many short lines within 20%. Some seconds on a large G-code file."""

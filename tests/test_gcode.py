@@ -97,3 +97,68 @@ def test_grams_are_those_of_the_printed_lines(tmp_path):
     )
     grams = {f["type"]: f["filament_g"] for f in gcode.breakdown(path)["features"]}
     assert grams == {"Outer wall": 3.0, "Sparse infill": 1.0, "Filament change": 1.5}
+
+
+def by_object(tmp_path, sequence="by object", changes=""):
+    """Two objects, the second with a part in the first one's colour, as the slicer writes them one by one."""
+    path = tmp_path / "x.gcode"
+    path.write_text(
+        "; total layer number: 1\nM83\nT1\n;LAYER_CHANGE\n;Z:0.2\nEXCLUDE_OBJECT_START NAME=a_id_0_copy_0\n"
+        ";TYPE:Outer wall\nG1 X0 Y0 F600\nG1 X100 E100\nEXCLUDE_OBJECT_END NAME=a_id_0_copy_0\nT0\n"
+        "EXCLUDE_OBJECT_START NAME=b_id_1_copy_0\nG1 X0 E100\nEXCLUDE_OBJECT_END NAME=b_id_1_copy_0\nT1\n"
+        "EXCLUDE_OBJECT_START NAME=b_id_1_copy_0\nG1 X100 E100\nEXCLUDE_OBJECT_END NAME=b_id_1_copy_0\n"
+        "; filament used [mm] = 100.00, 250.00\n; filament used [g] = 1.00, 2.50\n" + changes +
+        "; estimated printing time (normal mode) = 1m 40s\n; CONFIG_BLOCK_START\n; filament_density = 1.25,1\n"
+        "; flush_multiplier = 0.5\n; flush_volumes_matrix = 0,300,400,0\n"
+        f"; print_sequence = {sequence}\n"
+    )  # fmt: skip
+    return path
+
+
+def test_order_of_the_filaments(tmp_path):
+    found = gcode.summary(by_object(tmp_path))
+    assert found["filament_changes"] == 2
+    assert found["filament_order"] == [
+        {"slot": 2, "objects": ["a_id_0_copy_0"]},
+        {"slot": 1, "objects": ["b_id_1_copy_0"]},
+        {"slot": 2, "objects": ["b_id_1_copy_0"]},
+    ]
+    assert found["object_filaments"] == {"a_id_0_copy_0": [2], "b_id_1_copy_0": [1, 2]}
+
+
+def test_a_long_order_is_cut(tmp_path):
+    path = by_object(tmp_path)
+    path.write_text("T0\nT1\n" * 50 + path.read_text())
+    found = gcode.summary(path)
+    assert len(found["filament_order"]) == gcode.MOST_STRETCHES
+    assert found["filament_changes"] == 101
+
+
+def test_purge_one_object_after_another(tmp_path):
+    """The slicer weighs the purge of changes inside an object only, so the one between objects is worked out."""
+    path = by_object(tmp_path)
+    # Slot 2 to 1: 400 mm3 times 0.5, at 1.25 g/cm3.
+    assert gcode.summary(path)["purge_between_objects_g"] == 0.25
+    rows = {f["type"]: f["filament_g"] for f in gcode.breakdown(path)["features"]}
+    # And 0.5 g for the change inside the second object: what the slicer weighed beyond the lines.
+    assert rows["Filament change"] == 0.75
+
+
+def test_no_purge_is_made_up_for_objects_of_one_filament(tmp_path):
+    path = by_object(tmp_path)
+    text = path.read_text()
+    inside = text[text.index("T1\nEXCLUDE") : text.index("; filament used")]
+    path.write_text(text.replace(inside, ""))
+    rows = {f["type"]: f["filament_g"] for f in gcode.breakdown(path)["features"]}
+    assert rows["Filament change"] == 0.25
+
+
+def test_purge_layer_by_layer_is_all_weighed_by_the_slicer(tmp_path):
+    path = by_object(tmp_path, "by layer", "; total filament change = 9\n")
+    found = gcode.summary(path)
+    assert found["filament_changes"] == 9
+    assert "purge_between_objects_g" not in found
+
+
+def test_one_filament_has_no_order(sample):
+    assert not {"filament_order", "object_filaments", "filament_changes"} & gcode.summary(sample).keys()
