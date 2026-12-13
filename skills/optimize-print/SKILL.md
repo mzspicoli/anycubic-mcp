@@ -1,6 +1,6 @@
 ---
 name: optimize-print
-description: Find the best trade between print time, filament, strength and looks for a 3D model, by slicing real variants with the anycubic-mcp server. Use when someone wants to optimise or prepare a 3D print, cut its print time, pick slicer settings, or find out why a print takes so long, for a 3MF, STL or OBJ file and an Anycubic printer.
+description: Find the best trade between print time, filament, strength and looks for a 3D model, by slicing real variants with the anycubic-mcp server. Use when someone wants to optimise or prepare a 3D print, cut its print time, pick slicer settings, find out why a print takes so long, or waste less filament on colour changes, for a 3MF, STL or OBJ file and an Anycubic printer.
 ---
 
 # Optimise a print
@@ -54,6 +54,9 @@ run `plate_compare`. It leaves the project as it is and slices the current setti
 - Throw away a variant with `not_applied` or an `error`, and fix the value.
 - More than a million triangles makes everything slow. Offer `object_simplify` with 0.05 mm, compare pictures before
   and after with `plate_preview`, and `undo` if the shape suffered.
+
+More than one colour on the plate: read [references/colours.md](references/colours.md) too. Splitting the model by
+colour can save more than every other setting together.
 
 ## 4. Recommend
 

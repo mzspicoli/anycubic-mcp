@@ -7,11 +7,12 @@ Use Anycubic Slicer Next from Claude, or any other [MCP](https://modelcontextpro
 project, ask for changes in plain words, compare a few settings, and get a sliced file back. The slicer's window
 stays closed the whole time.
 
-| The plate | The same plate, sliced, stopped at layer 70 |
-|---|---|
-| ![Four simple models on a print bed](docs/images/plate.png) | ![The printed lines of the first 70 layers](docs/images/slice.png) |
+![Two cats printed in one piece, next to a large purge tower, and the same cats split by colour](docs/images/two-colours.png)
 
-Both pictures come straight from the `plate_preview` tool.
+Two small cats, two colours. In one piece, 20 of the 29.4 g are purge and prime tower. Claude measured that through this
+server, cut the hats and pompoms off with [a script that comes with the skill](#extra-a-skill-for-finding-the-best-settings),
+and set the plate up to print one colour after the other. You press the parts together afterwards. The times and weights
+are the slicer's estimates.
 
 This is an unofficial project. Anycubic has nothing to do with it.
 
@@ -19,7 +20,11 @@ This is an unofficial project. Anycubic has nothing to do with it.
 
 > Open ~/prints/desk-tray.3mf. Is it faster with 0.28 mm layers or with lightning infill?
 
-For the plate in the pictures, the answer was:
+| The plate | The same plate, sliced, stopped at layer 70 |
+|---|---|
+| ![Four simple models on a print bed](docs/images/plate.png) | ![The printed lines of the first 70 layers](docs/images/slice.png) |
+
+Both pictures come straight from the `plate_preview` tool. For that plate, the answer was:
 
 | | Time | Filament | Layers |
 |---|---|---|---|
@@ -34,6 +39,7 @@ Some others that work:
 - "Pause at 12 mm so I can drop the magnets in."
 - "Put the lid on a second plate, in green."
 - "Why does this take nine hours? Where does the time go?"
+- "How much of this filament is purge?"
 - "Export the G-code next to the original."
 
 ## Install
@@ -131,6 +137,10 @@ There are 53. The names follow the MCP server built into OrcaSlicer, so if you k
 a few variants and show what each one costs. On a plate with two lumpy stones it went from 5h to 2h 45m, with lightning
 infill and 0.28 mm layers. The server works without it.
 
+It also has [a script](skills/optimize-print/scripts/split_by_colour.py) that cuts a painted model where the colours meet
+and adds pegs, as with the cats above. [How that works](skills/optimize-print/references/colours.md), and when it isn't
+worth it.
+
 ```bash
 git clone --depth 1 https://github.com/mzspicoli/anycubic-mcp /tmp/anycubic-mcp && mkdir -p ~/.claude/skills && cp -R /tmp/anycubic-mcp/skills/optimize-print ~/.claude/skills/
 ```
@@ -202,3 +212,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in the [changelog](CH
 ## Licence
 
 [MIT](LICENSE). Anycubic Slicer Next is a separate program with its own licence, and nothing from it is included here.
+
+The picture of the cats shows "Merry Mittens the Kitten" by bsheets5353, cut in parts. That picture is under the model's
+licence, CC BY-NC, and not MIT.
