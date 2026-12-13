@@ -1,6 +1,7 @@
 # How Anycubic Slicer Next's command line behaves
 
-Measured with 2.0.0.3 on macOS (Apple Silicon) in December 2026. Each point shaped the code.
+Measured with 2.0.0.3 on macOS (Apple Silicon) in December 2026, and what is under Windows with 2.0.0.7. Each point
+shaped the code.
 
 ## Silent mistakes
 
@@ -44,6 +45,22 @@ Measured with 2.0.0.3 on macOS (Apple Silicon) in December 2026. Each point shap
 - A crash is seen as a negative code (signal) or 129 to 143. Ordinary errors are 156 to 255, with a message:
   a layer higher than the nozzle allows gives 205.
 - macOS may show its crash report window for every crash.
+
+## Windows
+
+- **Exit codes have no sign.** A refusal with -51, seen as 205 on macOS, arrives as 4294967245. The server turns these
+  back into 156 to 255. A crash is a code such as 3221225477 (0xC0000005).
+- The program has no console, but its log still arrives on stdout and stderr. No visible window showed up, not even
+  for a crash, which ended within a second.
+- A crash makes it look for `Crashreporter.exe`. 2.0.0.7 does not ship that file; older versions do.
+- **Stopped or crashed, it leaves a copy of the model** in `anycubicslicer_model`, in the temporary folder. The server
+  gives each run a temporary folder of its own.
+- `AnycubicSlicerNext.conf` ends with a line `# MD5 checksum ...`, so the file as a whole is not valid JSON.
+- The version is only in the text part of the program's version information (2.0.0.7). The numeric part says 2.0.0.0.
+- A model file with a path of 265 characters is refused with 253, "No such file", even with long paths enabled in
+  Windows.
+- G-code has plain LF line ends.
+- 2.0.0.7 accepts the same words as 2.0.0.3 for every setting in `values.json`.
 
 ## Not deterministic
 

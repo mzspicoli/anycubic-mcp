@@ -8,12 +8,34 @@ import copy
 import os
 import shutil
 import struct
-import tempfile
+import uuid
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
+from .errors import ToolError
+
 _LOCAL_HEADER = struct.Struct("<4s5H3L2H")
+
+
+@contextmanager
+def landing(target: Path) -> Iterator[Path]:
+    """A temporary file next to `target` that takes its place once complete."""
+    # Not tempfile.mkstemp: in a folder it may not write to, it goes on trying on Windows.
+    temporary = target.parent / f".tmp-{uuid.uuid4().hex}"
+    try:
+        temporary.touch(exist_ok=False)
+        yield temporary
+        temporary.chmod(0o644)
+        os.replace(temporary, target)
+    except PermissionError as exc:
+        raise ToolError(
+            f"Cannot write {target}. It may be open in another program, read-only, or in a folder you may not "
+            "write to."
+        ) from exc
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def rewrite(
@@ -21,24 +43,17 @@ def rewrite(
 ) -> None:
     """Write `source` to `target` with members replaced or added, and those `remove` accepts left out.
     The target appears only once complete."""
-    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".tmp-", suffix=".3mf")
-    os.close(fd)
-    tmp = Path(tmp_name)
-    try:
-        with (
-            zipfile.ZipFile(source) as zin,
-            open(source, "rb") as raw,
-            zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout,
-        ):
-            for info in zin.infolist():
-                if info.filename not in replace and not remove(info.filename):
-                    _copy_member(raw, info, zout)
-            for name, data in replace.items():
-                zout.writestr(name, data)
-        tmp.chmod(0o644)
-        os.replace(tmp, target)
-    finally:
-        tmp.unlink(missing_ok=True)
+    with (
+        landing(target) as temporary,
+        zipfile.ZipFile(source) as zin,
+        open(source, "rb") as raw,
+        zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for info in zin.infolist():
+            if info.filename not in replace and not remove(info.filename):
+                _copy_member(raw, info, zout)
+        for name, data in replace.items():
+            zout.writestr(name, data)
 
 
 def _copy_member(raw, info: zipfile.ZipInfo, zout: zipfile.ZipFile) -> None:
@@ -68,12 +83,5 @@ def _copy_member(raw, info: zipfile.ZipInfo, zout: zipfile.ZipFile) -> None:
 
 def copy_out(source: Path, target: Path) -> None:
     """Copy a finished file so that the target appears only once complete."""
-    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".tmp-")
-    os.close(fd)
-    tmp = Path(tmp_name)
-    try:
-        shutil.copyfile(source, tmp)
-        tmp.chmod(0o644)
-        os.replace(tmp, target)
-    finally:
-        tmp.unlink(missing_ok=True)
+    with landing(target) as temporary:
+        shutil.copyfile(source, temporary)

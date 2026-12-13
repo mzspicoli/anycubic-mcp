@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 from conftest import write_project
 
-from anycubic_mcp import archive, editing
+from anycubic_mcp import archive, editing, solids
 from anycubic_mcp.errors import ToolError
-from anycubic_mcp.mesh import read_meshes, write_stl
-from anycubic_mcp.project import Project, filament_of, is_project, metadata
+from anycubic_mcp.mesh import primitive, read_meshes, write_stl
+from anycubic_mcp.project import Project, filament_of, is_project, metadata, signed_volume
 
 
 def placed(project, index, instance=0):
@@ -339,3 +339,14 @@ def test_reorder_wants_every_object_once(open_project, order):
     with pytest.raises(ToolError, match="once"):
         p.reorder(order)
     assert p.revision == 0
+
+
+@pytest.mark.parametrize("normal", [[0, 0, 1], [0, 0, -2], [1, 0, 0], [0, -1, 0], [0, 1, 1], [3, 2, -4]])
+def test_cut_follows_the_plane(normal):
+    """The library's own cut tilts the plane with x64 Python on Windows for ARM."""
+    cube = primitive("cube", [20, 20, 20])
+    for distance in (-4.0, 0.0, 2.0):
+        front, back = solids.cut(cube, "cube", np.array(normal, dtype=float), distance)
+        assert (front.vertices @ normal).min() == pytest.approx(distance, abs=1e-6)
+        assert (back.vertices @ normal).max() == pytest.approx(distance, abs=1e-6)
+        assert signed_volume(front) + signed_volume(back) == pytest.approx(8000)

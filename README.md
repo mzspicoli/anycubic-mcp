@@ -39,13 +39,17 @@ Some others that work:
 ## Install
 
 You need Anycubic Slicer Next, installed and opened at least once so its presets exist, and
-[uv](https://docs.astral.sh/uv/getting-started/installation/).
+[uv](https://docs.astral.sh/uv/getting-started/installation/). The commands below also use git. Without it, put
+`https://github.com/mzspicoli/anycubic-mcp/archive/refs/heads/main.zip` in place of
+`git+https://github.com/mzspicoli/anycubic-mcp`.
 
 ### Claude Code
 
 ```bash
-claude mcp add --scope user anycubic-mcp -- uvx --from git+https://github.com/mzspicoli/anycubic-mcp anycubic-mcp
+claude mcp add --scope user anycubic-mcp "--" uvx --from git+https://github.com/mzspicoli/anycubic-mcp anycubic-mcp
 ```
+
+Keep the quotes around `"--"`. PowerShell drops a bare `--`, and the command then fails with "unknown option '--from'".
 
 ### Claude Desktop, Cursor and most others
 
@@ -62,8 +66,11 @@ Add this to the client's MCP configuration (`claude_desktop_config.json`, `~/.cu
 }
 ```
 
-If the client says it can't find `uvx`, run `which uvx` in a terminal and put the full path in `command`. Desktop apps
-on macOS often don't see the same `PATH` as your shell.
+Claude Desktop keeps the file in `%APPDATA%\Claude` on Windows and in `~/Library/Application Support/Claude` on macOS.
+
+If the client says it can't find `uvx`, run `which uvx` in a terminal (`where.exe uvx` on Windows) and put the full path
+in `command`. In JSON, each `\` of a Windows path is written twice. Desktop apps on macOS often don't see the same
+`PATH` as your shell.
 
 <details>
 <summary>VS Code</summary>
@@ -128,6 +135,14 @@ infill and 0.28 mm layers. The server works without it.
 git clone --depth 1 https://github.com/mzspicoli/anycubic-mcp /tmp/anycubic-mcp && mkdir -p ~/.claude/skills && cp -R /tmp/anycubic-mcp/skills/optimize-print ~/.claude/skills/
 ```
 
+In PowerShell:
+
+```powershell
+git clone --depth 1 https://github.com/mzspicoli/anycubic-mcp $env:TEMP\anycubic-mcp
+mkdir -Force $HOME\.claude\skills
+Copy-Item -Recurse -Force $env:TEMP\anycubic-mcp\skills\optimize-print $HOME\.claude\skills
+```
+
 Then type `/optimize-print` in Claude Code, or just ask for a faster print. Its
 [table of measured changes](skills/optimize-print/references/settings.md) may be worth a look on its own.
 
@@ -135,12 +150,17 @@ Then type `/optimize-print` in Claude Code, or just ask for a faster print. Its
 
 Developed on macOS (Apple Silicon) with Anycubic Slicer Next 2.0.0.3 and the Kobra X presets for a 0.4 mm nozzle.
 
-Every tool that changes the model has a test that slices the result with the real slicer and looks for the change in the
-G-code. The tests that don't need the slicer also run on GitHub, on Linux and macOS. The largest project I tried has 4.9
-million triangles. Exported projects open in the app, with the changed settings marked as modified.
+Also tested on Windows 11 (26H2, on an ARM computer, where the slicer and Python run as x64 programs) with Anycubic
+Slicer Next 2.0.0.7: the whole test suite, a project for a Kobra 3 from STL to G-code, cancelling, closing the client
+during a slice, files in OneDrive, and folders with spaces, accents and Japanese names.
 
-Not tested yet: Windows, other printers (apart from slicing for a Kobra S1), OBJ files from real CAD programs, and an
-actual print. Open the result in the app and look at it before you send it to your printer.
+Every tool that changes the model has a test that slices the result with the real slicer and looks for the change in the
+G-code. The tests that don't need the slicer also run on GitHub, on Linux, macOS and Windows. The largest project I
+tried has 4.9 million triangles. Exported projects open in the app, with the changed settings marked as modified.
+
+Not tested yet: the slicer on a Windows computer with an Intel or AMD processor, other printers (apart from slicing for
+a Kobra S1 and a Kobra 3), OBJ files from real CAD programs, and an actual print. Open the result in the app and look at
+it before you send it to your printer.
 
 If you try it somewhere else, [tell me how it went](https://github.com/mzspicoli/anycubic-mcp/issues), even if everything
 worked.
@@ -161,6 +181,7 @@ G-code you add yourself goes into the print as written, and nobody checks it.
 - Tree supports also make times vary by 2 to 3% between identical runs. `plate_compare` has `repeats` for that.
 - There is no painting, text or SVG. Paint already in a project is kept, except on parts you cut, join or simplify.
 - STEP files don't work: the slicer's command line can't read them. Export an STL from the app or your CAD program.
+- On Windows, the slicer can't open a model whose path is longer than about 260 characters.
 - PLA and PETG can't share a plate. The slicer refuses the mix.
 - An exported `.3mf` keeps the thumbnail the app saved last. G-code has none.
 - The time per line type is an estimate. Against the app's own table, walls and infill were within 6%, supports 14% off.

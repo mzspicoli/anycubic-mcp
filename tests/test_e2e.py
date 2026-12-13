@@ -62,7 +62,7 @@ def test_open_change_slice_export(project_file, tmp_path):
 
     run(scenario)
     assert project_file.read_bytes() == original
-    assert "\nM104 S208" in (tmp_path / "out.gcode").read_text()
+    assert "\nM104 S208" in (tmp_path / "out.gcode").read_text("utf-8")
     with zipfile.ZipFile(tmp_path / "out.gcode.3mf") as z:
         assert "Metadata/plate_1.gcode" in z.namelist()
     with zipfile.ZipFile(tmp_path / "out.3mf") as z:
