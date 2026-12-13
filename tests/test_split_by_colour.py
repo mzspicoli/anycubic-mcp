@@ -223,3 +223,10 @@ def test_existing_files_are_replaced_only_when_told(tmp_path):
     assert not (tmp_path / "base.stl").exists()
     assert run("cut", model, *MIDDLE, "--out", tmp_path, "--overwrite")[0] == 0
     assert (tmp_path / "bed_top.stl").stat().st_size > 84
+
+
+def test_out_that_is_a_file(tmp_path):
+    model = write_box_stl(tmp_path / "box.stl", 20, 20, 30)
+    code, said = run("cut", model, *MIDDLE, "--out", model)
+    assert code == 1
+    assert "--out must be a folder" in said

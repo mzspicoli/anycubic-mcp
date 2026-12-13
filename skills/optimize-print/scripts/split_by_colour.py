@@ -343,6 +343,8 @@ def cut(args: argparse.Namespace) -> None:
     if any(re.search(r'[\\/:*?"<>|]', name) or not name.strip(". ") for name in args.names):
         sys.exit("--names takes two plain names, not a path")
     folder, model = Path(args.out), Path(args.model)
+    if folder.exists() and not folder.is_dir():
+        sys.exit(f"--out must be a folder, and {folder} is a file")
     targets = [folder / f"{prefix}{name}.stl" for name in args.names for prefix in ("", "bed_")]
     taken = [target for target in targets if target.exists()]
     twice = len({target.name.casefold() for target in targets}) < len(targets)
