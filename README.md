@@ -16,6 +16,19 @@ are the slicer's estimates.
 
 This is an unofficial project. Anycubic has nothing to do with it.
 
+## Why I made this
+
+I print on a Kobra X as a hobby and don't have much time to tune every print. I wanted to just ask things like "is
+this faster with thicker layers?" or "why does this take nine hours?" and get the answer from the slicer itself instead
+of a guess.
+
+Anycubic Slicer Next can run from the command line, and that's what this server uses: it runs the slicer you already
+have. The tool names copy the MCP server in OrcaSlicer's nightly builds, so if you've used that one, most of this will
+look familiar. No OrcaSlicer code is in here.
+
+I'm still a beginner at 3D printing. The skill in this repo is the list of do's and don'ts I wish I'd had at the start.
+If something breaks, or one of the tips is wrong, please open an issue.
+
 ## What you can ask
 
 > Open ~/prints/desk-tray.3mf. Is it faster with 0.28 mm layers or with lightning infill?
