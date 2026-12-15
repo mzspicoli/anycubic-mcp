@@ -101,6 +101,8 @@ def test_tools_are_described(wire):
         hints = tool["annotations"]
         assert hints["openWorldHint"] is False
         assert {"readOnlyHint", "destructiveHint", "idempotentHint"} <= hints.keys()
+        if "overwrite" in tool["inputSchema"]["properties"]:  # it can replace a file of the user's
+            assert hints["destructiveHint"] is True, tool["name"]
 
 
 def test_bad_requests_get_an_answer_and_do_not_stop_the_server(wire):

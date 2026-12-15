@@ -798,7 +798,7 @@ def plate_slice_stats(
         return reply
 
 
-@tool()
+@tool(destructive=True)
 def plate_preview(
     plate: PlateIndex = 0,
     show: Literal["model", "slice"] = "model",
