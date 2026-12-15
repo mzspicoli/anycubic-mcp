@@ -192,3 +192,15 @@ def test_import_says_what_does_not_fit(tmp_path):
         assert (await call("object_list"))["objects"][0]["instances"][0]["outside_bed"] is True
 
     run(scenario)
+
+
+def test_import_takes_a_preset_name_without_the_printer(tmp_path):
+    cube = write_box_stl(tmp_path / "cube.stl", 20, 20, 20)
+
+    async def scenario(call):
+        await call("project_import", paths=[str(cube)], printer=PRINTER, filament="Anycubic PLA")
+        selected = await call("preset_select", type="process", name="0.20mm Standard")
+        assert selected["selected"]["filament"] == [f"Anycubic PLA @{PRINTER}"]
+        assert selected["selected"]["process"] == f"0.20mm Standard @{PRINTER}"
+
+    run(scenario)

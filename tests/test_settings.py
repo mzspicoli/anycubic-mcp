@@ -134,6 +134,14 @@ def test_presets(store):
         store.get("process", "normal")
 
 
+def test_a_name_without_the_printer_suffix(settings, store):
+    assert store.get("process", "Normal", "Printer A 0.4").name == "Normal @A"
+    assert store.get("process", "Normal", "Printer B 0.4").name == "Normal @B"
+    with pytest.raises(ToolError, match="Similar: Normal @A"):
+        store.get("process", "Normal")  # no printer: the full name is needed
+    assert settings.select("filament", "PETG", changes="discard")["selected"]["filament"] == ["PETG @A"]
+
+
 def test_only_the_selection_leaves_the_app_configuration(install):
     assert install.selection() == {"user_folder": "42", "printer": "Printer A 0.4"}
 

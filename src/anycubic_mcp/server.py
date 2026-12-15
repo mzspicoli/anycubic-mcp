@@ -157,6 +157,8 @@ def project_import(
             s.project.plate_shift(plate)
             printer = s.project.settings.preset_name("printer")
         default_process, default_filament = s.store.defaults(printer)
+        process = process and s.store.get("process", process, printer).name
+        filament = filament and s.store.get("filament", filament, printer).name
         for kind, name in (("process", process), ("filament", filament)):
             if name and not s.store.fits(kind, name, printer):
                 raise ToolError(f"{kind} preset '{name}' does not fit printer '{printer}'. See preset_list.")
@@ -537,7 +539,8 @@ def preset_select(
     filament_slot: Slot = 1,
     preset_changes: Literal["transfer", "discard"] | None = None,
 ) -> dict[str, Any]:
-    """Switch the project to a preset by its exact name. A printer also brings its default process and filament
+    """Switch the project to a preset by its exact name. For a process or filament, the name without the printer
+    suffix (" @Anycubic Kobra X 0.4 nozzle") also works when only one preset of that name fits the printer. A printer also brings its default process and filament
     where the current ones do not fit it, and objects keep their place relative to the bed's centre; with several plates, only a printer with a bed
     of the same size is taken. When
     settings differ from the current preset, preset_changes says whether to keep or drop them."""

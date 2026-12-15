@@ -22,7 +22,8 @@ First version.
   one by one, which the slicer leaves out of its weight.
 - The optional `optimize-print` skill, with a script that splits a painted model by colour and adds pegs. It also
   covers placing a part (seam, brim, ironing, thin detail), raised lettering in another colour, and reminders to pass
-  on with the file.
+  on with the file, and colours side by side all the way up: the body in one colour, the colours only at the top.
+- `preset_select` takes a process or filament name without the printer suffix when only one preset fits.
 - Windows 11, with Anycubic Slicer Next 2.0.0.7.
 
 ### Fixed

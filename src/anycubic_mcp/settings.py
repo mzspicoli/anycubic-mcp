@@ -380,7 +380,7 @@ class Settings:
         self.check_slot(slot)
         if changes not in (None, "transfer", "discard"):
             raise ToolError('preset_changes must be "transfer" or "discard"')
-        self.store.get(kind, name, self.preset_name("printer"))
+        name = self.store.get(kind, name, self.preset_name("printer")).name
         printer = name if kind == "printer" else self.preset_name("printer")
         known = kind != "printer" and printer in self.store.presets["printer"]
         if known and not self.store.fits(kind, name, printer):

@@ -40,7 +40,9 @@ already answers them.
    `support_threshold_angle`. Check `object_list` for overrides: they beat the project's settings, so a change to the
    project does nothing on those objects.
 4. `preset_select` if the filament is another one, and `object_clone` for the copies, before measuring anything.
-   If not everything fits, `plate_add` and spread them.
+   If not everything fits, `plate_add` and spread them. A project from Bambu Studio may still have Bambu's process and
+   filament presets (`@BBL` in the name) after the printer was switched: select the Kobra X ones, or slicing fails
+   with 194.
 5. `plate_slice`, then `plate_slice_stats`. The time per line type says where to look: no point in touching infill
    when supports take a third of the print.
 

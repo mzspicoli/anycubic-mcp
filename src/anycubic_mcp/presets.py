@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -101,6 +102,12 @@ class PresetStore:
             rows = [r["name"] for r in self.list(kind, None, "", None)]
             if printer in self.presets["printer"] and kind != "printer":
                 rows = [n for n in rows if self.fits(kind, n, printer)]
+                # "Anycubic PLA" for "Anycubic PLA @Anycubic Kobra X 0.4 nozzle", when only one fits the printer.
+                short = [
+                    n for n in rows if re.split(r"\s*[@＠]", n, maxsplit=1)[0].lower() == name.strip().lower()
+                ]
+                if len(short) == 1 and short[0] != name:
+                    return self.presets[kind][short[0]]
             near = [n for n in rows if name.lower() in n.lower()][:8]
             near = near or difflib.get_close_matches(name, rows, 5, 0.5)
             hint = f" Similar: {'; '.join(near)}" if near else " See preset_list."
