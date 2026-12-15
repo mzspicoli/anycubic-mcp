@@ -55,6 +55,9 @@ Some others that work:
 - "How much of this filament is purge?"
 - "Export the G-code next to the original."
 
+If you also run [Spoolman](https://github.com/Donkie/Spoolman), its MCP server works next to this one. Claude can check
+which spools you have and use the temperatures, flow and retraction you saved there for that filament in the project.
+
 ## Install
 
 You need Anycubic Slicer Next, installed and opened at least once so its presets exist, and
