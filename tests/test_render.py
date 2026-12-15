@@ -49,3 +49,17 @@ def test_lines_of_the_chosen_layers(tmp_path):
     png, key = render.lines(t, bed, "top", True, (0, 0))
     assert set(key) == {"Support"}
     assert at(pixels(png), 103, 150).min() > 180
+
+
+def test_lines_in_the_colour_of_their_filament(tmp_path):
+    path = tmp_path / "x.gcode"
+    path.write_text(
+        "M83\n;LAYER_CHANGE\n;Z:0.2\n;TYPE:Outer wall\nT0\nG1 X20 Y50 F6000\nG1 X180 Y50 E9\n"
+        "T1\nG1 X20 Y150\nG1 X180 Y150 E9\n"
+    )
+    t, bed = gcode.toolpath(path), np.array([200, 200])
+    png, key = render.lines(t, bed, "top", True, (0, 0), ["#FF0000FF", "#0000FF", "#00FF00"])
+    assert key == {"filament 1": "#FF0000", "filament 2": "#0000FF"}
+    picture = pixels(png)
+    assert at(picture, 103, 50).argmax() == 0
+    assert at(picture, 103, 150).argmax() == 2

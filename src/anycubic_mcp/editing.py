@@ -29,6 +29,7 @@ from .project import (
     matrix_text,
     metadata,
     numbers,
+    reshape,
     set_metadata,
     signed_volume,
 )
@@ -381,6 +382,41 @@ def add_part(p: Project, obj: Object, kind: str, shape: str, size, position, nam
         p.extras.profiles.pop(obj.id, None)
     p.touch()
     return len(p.parts(obj)) - 1
+
+
+def transform_part(
+    p: Project, obj: Object, index: int, mode: str, translate, rotate, scale, size
+) -> list[float]:
+    """Move, turn or resize one part inside its object. It keeps its centre in X and Y and its lowest point,
+    in the object's coordinates, unless translate moves it. Returns the part's new size."""
+    part = p.part(obj, index)
+    vertices = p.mesh(part).vertices
+    if not len(vertices):
+        raise ToolError(f"Part {index} of '{obj.name}' has no geometry.")
+    t = part.transform
+    before = vertices @ t[:3] + t[3]
+    linear = reshape(t[:3], vertices.max(axis=0) - vertices.min(axis=0), mode, rotate, scale, size)
+    after = vertices @ linear
+    low, high = after.min(axis=0), after.max(axis=0)
+    target = np.array([*(before.min(axis=0) + before.max(axis=0))[:2] / 2, before[:, 2].min()])
+    if translate is not None:
+        step = np.array(translate, dtype=float)
+        if step.shape != (3,) or not np.isfinite(step).all():
+            raise ToolError("translate must be [x, y, z].")
+        target += step
+    offset = np.array([*(target[:2] - (low + high)[:2] / 2), target[2] - low[2]])
+    new = np.vstack([linear, offset])
+    floor = p.points(obj)[:, 2].min()
+    with kept_on_bed(p, obj):
+        part.component.set("transform", matrix_text(new))
+        if metadata(part.settings, "matrix") is not None:  # the same placement, as the app writes it
+            set_metadata(part.settings, "matrix", matrix_text(np.vstack([new.T, [0, 0, 0, 1]])))
+    if part.kind == "normal_part":
+        p.extras.profiles.pop(obj.id, None)
+        if abs(p.points(obj)[:, 2].min() - floor) > 1e-6:  # the ears sit at the bottom it had
+            p.extras.ears.pop(obj.id, None)
+    p.touch()
+    return [round(float(v), 3) + 0.0 for v in high - low]
 
 
 def change_part_type(p: Project, obj: Object, index: int, kind: str) -> None:

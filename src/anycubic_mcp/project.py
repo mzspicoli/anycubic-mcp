@@ -471,6 +471,10 @@ class Project:
                     if detail:
                         mesh = self.mesh(part)
                         volume = abs(signed_volume(mesh) * np.linalg.det(part.transform[:3]))
+                        placed = (
+                            mesh.vertices @ part.transform[:3] if len(mesh.vertices) else np.zeros((1, 3))
+                        )
+                        entry["size"] = _round(placed.max(axis=0) - placed.min(axis=0))
                         entry["triangles"] = len(mesh.triangles)
                         entry["volume_cm3"] = round(float(volume) / 1000, 3)
                         entry["open_edges"] = open_edges(mesh)
@@ -520,34 +524,14 @@ class Project:
         size=None,
         drop_to_bed: bool = True,
     ) -> dict[str, Any]:
-        if mode not in ("relative", "absolute"):
-            raise ToolError('mode must be "relative" or "absolute"')
         if translate is not None and position is not None:
             raise ToolError("Give translate or position, not both.")
-        if scale is not None and size is not None:
-            raise ToolError("Give scale or size, not both.")
         inst = self.instance(obj, instance)
         before = self.bounds(obj, inst)
         t = numbers(inst.item.get("transform"))
-        linear = t[:3]
-        factors = np.linalg.norm(linear, axis=1)
-        frame = linear / factors[:, None]  # rows are the object's own axes; keeps any mirroring
-        if scale is not None:
-            wanted = np.array([scale] * 3 if isinstance(scale, (int, float)) else scale, dtype=float)
-            if wanted.shape != (3,) or not np.isfinite(wanted).all() or (wanted <= 0).any():
-                raise ToolError("scale must be a positive factor or three of them.")
-            factors = wanted if mode == "absolute" else factors * wanted
-        if size is not None:
-            factors = self._factors_for_size(obj, factors, size)
-        if rotate is not None:
-            turn = rotation(_vector(rotate, "rotate"))
-            if mode == "absolute":
-                mirror = np.diag([np.sign(np.linalg.det(frame)), 1, 1])
-                frame = mirror @ turn
-            else:
-                frame = frame @ turn
-        linear = np.diag(factors) @ frame
-        cloud = self.points(obj) @ linear
+        cloud = self.points(obj)
+        linear = reshape(t[:3], cloud.max(axis=0) - cloud.min(axis=0), mode, rotate, scale, size)
+        cloud = cloud @ linear
         low, high = cloud.min(axis=0), cloud.max(axis=0)
         target = (before[0] + before[1]) / 2
         bottom = before[0, 2]
@@ -574,19 +558,6 @@ class Project:
         if not np.allclose(old[:, 2], new[:, 2], atol=1e-6):
             self.extras.profiles.pop(obj.id, None)
             self.extras.ears.pop(obj.id, None)
-
-    def _factors_for_size(self, obj: Object, factors: np.ndarray, size) -> np.ndarray:
-        cloud = self.points(obj)
-        own = cloud.max(axis=0) - cloud.min(axis=0)
-        if len(size) != 3 or all(s is None for s in size):
-            raise ToolError("size must be [x, y, z] in mm, with null for an axis to keep.")
-        if any(s is not None and not s > 0 for s in size):
-            raise ToolError("size must be positive.")
-        wanted = [None if s is None else s / own[i] for i, s in enumerate(size)]
-        given = [i for i, w in enumerate(wanted) if w is not None]
-        if len(given) == 1:  # keep the proportions
-            return factors * (wanted[given[0]] / factors[given[0]])
-        return np.array([factors[i] if w is None else w for i, w in enumerate(wanted)])
 
     def instance(self, obj: Object, index: int) -> Instance:
         if not 0 <= index < len(obj.instances):
@@ -937,6 +908,45 @@ class Project:
                 triangles = mesh.triangles[:, ::-1] if np.linalg.det(linear) < 0 else mesh.triangles
                 meshes.append(Mesh((mesh.vertices @ part[:3] + part[3]) @ t[:3] + t[3], triangles))
         return meshes
+
+
+def reshape(linear: np.ndarray, extent: np.ndarray, mode: str, rotate, scale, size) -> np.ndarray:
+    """The linear part of a placement after a turn and a resize. extent is the size of what it places, in mm
+    along its own axes; scale and size go along those axes, rotate about the axes of what holds it."""
+    if mode not in ("relative", "absolute"):
+        raise ToolError('mode must be "relative" or "absolute"')
+    if scale is not None and size is not None:
+        raise ToolError("Give scale or size, not both.")
+    factors = np.linalg.norm(linear, axis=1)
+    frame = linear / factors[:, None]  # rows are its own axes; keeps any mirroring
+    if scale is not None:
+        wanted = np.array([scale] * 3 if isinstance(scale, (int, float)) else scale, dtype=float)
+        if wanted.shape != (3,) or not np.isfinite(wanted).all() or (wanted <= 0).any():
+            raise ToolError("scale must be a positive factor or three of them.")
+        factors = wanted if mode == "absolute" else factors * wanted
+    if size is not None:
+        factors = _factors_for_size(extent, factors, size)
+    if rotate is not None:
+        turn = rotation(_vector(rotate, "rotate"))
+        if mode == "absolute":
+            frame = np.diag([np.sign(np.linalg.det(frame)), 1, 1]) @ turn
+        else:
+            frame = frame @ turn
+    return np.diag(factors) @ frame
+
+
+def _factors_for_size(own: np.ndarray, factors: np.ndarray, size) -> np.ndarray:
+    if len(size) != 3 or all(s is None for s in size):
+        raise ToolError("size must be [x, y, z] in mm, with null for an axis to keep.")
+    if any(s is not None and not s > 0 for s in size):
+        raise ToolError("size must be positive.")
+    if any(s is not None and not own[i] > 0 for i, s in enumerate(size)):
+        raise ToolError("It is flat along an axis given in size.")
+    wanted = [None if s is None else s / own[i] for i, s in enumerate(size)]
+    given = [i for i, w in enumerate(wanted) if w is not None]
+    if len(given) == 1:  # keep the proportions
+        return factors * (wanted[given[0]] / factors[given[0]])
+    return np.array([factors[i] if w is None else w for i, w in enumerate(wanted)])
 
 
 def _vector(values, name: str) -> np.ndarray:

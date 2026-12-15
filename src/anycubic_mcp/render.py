@@ -188,9 +188,15 @@ def _frame(low, high, bed, whole_bed: bool) -> tuple[np.ndarray, np.ndarray]:
 
 
 def lines(
-    t: Toolpath, bed: np.ndarray, view: str, whole_bed: bool, layers: tuple[int, int]
+    t: Toolpath,
+    bed: np.ndarray,
+    view: str,
+    whole_bed: bool,
+    layers: tuple[int, int],
+    filaments: list[str] | None = None,
 ) -> tuple[bytes, dict[str, str]]:
-    """Draw the printed lines of layers (first, last), 0-based. Returns the picture and its colour key."""
+    """Draw the printed lines of layers (first, last), 0-based, coloured by line type, or with filaments (the
+    colour of each slot, from slot 1) by the filament that prints them. Returns the picture and its key."""
     heights = np.array([*t.heights, 0.0])
     prints = (
         (t.kind > 0)
@@ -206,19 +212,33 @@ def lines(
         return b"", {}
     starts, ends = t.ends[rows - 1].copy(), t.ends[rows].copy()
     starts[:, 2] = ends[:, 2] = heights[t.layer[rows]]
-    table = np.array([rgb(LINE_COLOURS.get(name, "#808080")) for name in t.kinds])
+    if filaments is None:
+        key = {t.kinds[k]: LINE_COLOURS.get(t.kinds[k], "#808080") for k in np.unique(t.kind[rows])}
+        table = np.array([rgb(LINE_COLOURS.get(name, "#808080")) for name in t.kinds])
+        colours = table[t.kind[rows]]
+    else:
+        used = np.unique(t.tool[rows])
+        palette = [
+            _colour(filaments[n]) if n < len(filaments) else "#808080" for n in range(int(used.max()) + 1)
+        ]
+        key = {f"filament {n + 1}": palette[n] for n in used}
+        colours = np.array([rgb(c) for c in palette])[t.tool[rows]]
     run = ends[:, :2] - starts[:, :2]
     angle = np.abs(np.arctan2(run[:, 1], run[:, 0]))
     tone = 0.86 + 0.14 * np.abs(np.cos(angle - 0.6))
-    colours = table[t.kind[rows]] * tone[:, None]
+    colours = colours * tone[:, None]
     body = ends if whole_bed else ends[~np.isin(t.kind[rows], _named(t, "Skirt", "Prime tower"))]
     body = body if len(body) else ends
     canvas = Canvas(view, *_frame(body.min(axis=0), body.max(axis=0), bed, whole_bed))
     if view != "bottom":
         canvas.bed(*bed)
     canvas.lines(starts, ends, colours, 0.42)
-    used = [t.kinds[k] for k in np.unique(t.kind[rows])]
-    return canvas.png(True), {name: LINE_COLOURS.get(name, "#808080") for name in used}
+    return canvas.png(True), key
+
+
+def _colour(text: str) -> str:
+    """#RRGGBB out of a slot's colour, which may carry alpha (#RRGGBBAA) or be missing."""
+    return text[:7].upper() if len(text) >= 7 and text.startswith("#") else "#808080"
 
 
 def _named(t: Toolpath, *names: str) -> list[int]:

@@ -10,7 +10,7 @@ they do the same job. This page lists the differences, against the nightly of De
 | `project_open` | 3MF projects only, no G-code |
 | `project_import` | STL, OBJ and 3MF, no STEP and no ZIP archives. With `new_project` it replaces `project_new` |
 | `project_export` | G-code, `.gcode.3mf`, `.3mf` and STL. Also replaces `project_save` |
-| `object_transform` | Also centres, drops to the bed and scales to a size. Moves objects, not single parts |
+| `object_transform` | Also centres, drops to the bed and scales to a size. Moves objects; `part_transform` moves, turns and resizes one part |
 | `object_delete` | Whole objects. `part_delete` removes parts |
 | `object_arrange` | Rows on one plate, by bounding box. It doesn't see a prime tower |
 | `object_set_variable_layer_height` | Adaptive, custom or reset. No smoothing |
@@ -27,7 +27,7 @@ they do the same job. This page lists the differences, against the nightly of De
 |---|---|
 | `plate_compare` | Slices several sets of settings and puts them side by side |
 | `object_analyze` | Finds overhangs, parts that start in the air, walls too thin to print and loose pieces |
-| `plate_preview` | Draws the models or the sliced lines without the window |
+| `plate_preview` | Draws the models or the sliced lines without the window, the lines by type or by filament |
 
 ## Possible, not built yet
 
