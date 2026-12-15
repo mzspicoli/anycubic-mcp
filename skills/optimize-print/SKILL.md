@@ -73,5 +73,15 @@ They decide whether the print succeeds, and slicing can't tell you that.
    `plate_preview` with `show: "slice"`: look at the top, at bridges and at what the supports hold.
 3. `project_export` to a new `.3mf` next to the original, unless the person wants G-code.
 
+With the file, add only the reminders that apply to this part and filament:
+
+- Watch the first layer. Lines should be flat and touch each other; round and apart, or the nozzle scraping, means stop
+  and fix it.
+- Clean bed: soap and water now and then, isopropyl alcohol between prints, and no fingers on the surface.
+- Damp filament (popping at the nozzle, strings, bubbles, brittle filament): dry it first, PLA at 50 to 55 °C for 6 to
+  8 hours, and no longer.
+- PLA with the bed at 60 °C in a closed printer: open the door or the lid, or it may soften before the nozzle.
+- Textured plate: let it cool and flex it rather than scraping with metal.
+
 Ask the person to open the result in the app and look at the preview before printing. If they come back with the real
 time or a failure, believe that over the slicer's estimate.

@@ -20,7 +20,9 @@ First version.
 - `object_transform_many` moves several objects at once; `object_reorder` sets the order they print in.
 - A slice says which filament prints each object and in what order, and estimates the purge between objects printed
   one by one, which the slicer leaves out of its weight.
-- The optional `optimize-print` skill, with a script that splits a painted model by colour and adds pegs.
+- The optional `optimize-print` skill, with a script that splits a painted model by colour and adds pegs. It also
+  covers placing a part (seam, brim, ironing, thin detail), raised lettering in another colour, and reminders to pass
+  on with the file.
 - Windows 11, with Anycubic Slicer Next 2.0.0.7.
 
 ### Fixed

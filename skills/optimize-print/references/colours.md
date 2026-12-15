@@ -18,6 +18,16 @@ versions measured. Let the person choose.
 `plate_slice_stats` shows "Filament change" and "Prime tower" high in the list, and `filament_changes` is large. It
 doesn't pay when the colours change only once or twice in height, as with a sign or lettering on a flat top.
 
+## Raised lettering or a logo in another colour
+
+It can't be split into pegged parts, so it prints in one piece. Sunk only onto the flat top of the part below, thin
+letters came off under a fingernail in a test print. Sink the upper colour one or two layers into a recess of the
+same shape in the part below, so that it is held at the sides as well. That helps in theory and in the slicer; a real
+print with it has not been checked yet.
+
+Make the sunk depth a whole number of layers. Each layer that holds both colours is one more change: on a 28.7 mm disc
+at 0.1 mm layers, a 0.2 mm recess gave 3 changes and a 0.1 mm recess 1.
+
 ## Split
 
 - Each colour already is a part or a loose piece: `object_split`. Without a peg the parts have to be glued.
