@@ -157,6 +157,8 @@ def project_import(
             s.project.plate_shift(plate)
             printer = s.project.settings.preset_name("printer")
         default_process, default_filament = s.store.defaults(printer)
+        process = process and s.store.get("process", process, printer).name
+        filament = filament and s.store.get("filament", filament, printer).name
         for kind, name in (("process", process), ("filament", filament)):
             if name and not s.store.fits(kind, name, printer):
                 raise ToolError(f"{kind} preset '{name}' does not fit printer '{printer}'. See preset_list.")
