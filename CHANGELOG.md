@@ -20,7 +20,8 @@ First version.
 - `object_transform_many` moves several objects at once; `object_reorder` sets the order they print in.
 - `part_transform` moves, turns and resizes one part inside its object, for instance to lower one colour of a logo.
   `object_list` with `detail` gives each part's size.
-- `plate_preview` with `colour_by: "filament"` draws the sliced lines in the colour of the filament that prints them.
+- `plate_preview` with `colour_by: "filament"` draws the sliced lines in the colour of the filament that prints them. It
+  replaces a saved picture with `overwrite`.
 - A slice says which filament prints each object and in what order, and estimates the purge between objects printed
   one by one, which the slicer leaves out of its weight.
 - The optional `optimize-print` skill, with a script that splits a painted model by colour and adds pegs. It also

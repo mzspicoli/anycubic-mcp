@@ -798,7 +798,7 @@ def plate_slice_stats(
         return reply
 
 
-@tool()
+@tool(destructive=True)
 def plate_preview(
     plate: PlateIndex = 0,
     show: Literal["model", "slice"] = "model",
@@ -808,16 +808,17 @@ def plate_preview(
     layer: Annotated[int, Field(ge=1)] | None = None,
     colour_by: Literal["feature", "filament"] = "feature",
     path: AbsolutePath | None = None,
+    overwrite: Overwrite = False,
 ) -> Any:
     """A picture of a plate. model: the objects as placed, each in a colour, without modifiers and negative
     parts. slice: the printed lines of an up-to-date slice, from first_layer up to layer (1-based, all by
     default): layer 40 in view iso is the print stopped there; with first_layer 40 too and view top, that layer
     alone. Lines are coloured by type (colour_by feature), or with filament in the colour of the filament slot
     that prints them, which shows where each colour of a multicolour print goes. It frames the objects, or the
-    bed with whole_bed; the bed's red edge is its front (X), the green one its left side (Y). path also saves the PNG in a new file. The reply says what each colour is.
-    Some seconds for a large model."""
+    bed with whole_bed; the bed's red edge is its front (X), the green one its left side (Y). path also saves the
+    PNG, in a new file unless overwrite. The reply says what each colour is. Some seconds for a large model."""
     s = session()
-    target = output_file(path, False) if path else None
+    target = output_file(path, overwrite) if path else None
     if target and target.suffix.lower() != ".png":
         raise ToolError("path must end in .png.")
     if colour_by == "filament" and show != "slice":
