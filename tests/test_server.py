@@ -303,6 +303,7 @@ def test_preview(fake, tmp_path):
     assert reply["colours"] == {"0: box 0": "#4C8DD6", "1: box 1": "#E08A3C"}
     with pytest.raises(ToolError, match="exists"):
         server.plate_preview(path=str(tmp_path / "p.png"))
+    server.plate_preview(path=str(tmp_path / "p.png"), overwrite=True)
     with pytest.raises(ToolError, match="not sliced"):
         server.plate_preview(show="slice")
 

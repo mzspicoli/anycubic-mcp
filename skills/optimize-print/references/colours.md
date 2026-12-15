@@ -27,9 +27,10 @@ the whole body in one colour and the other colours only at the top. From the fro
 1. `object_set_height_ranges` on the object, with the body's `filament_slot`, from 0 to about 4 layers below the top.
 2. Above that, each part keeps its own colour.
 
-For colours that stand out in relief, make the parts in the background colour shorter: scale them down in Z, keeping
-them on the bed (in the 3MF, the `transform` of each `component`). End the range one layer below their new top, so
-the colour above sits one layer deep in them, as in the next section.
+For colours that stand out in relief, make the parts in the background colour shorter: `part_transform` with
+`scale: [1, 1, f]` on each of them keeps its base where it was (`object_list` with `detail` gives each part's height).
+End the range one layer below their new top, so the colour above sits one layer deep in them, as in the next section.
+After slicing, `plate_preview` with `show: "slice"` and `colour_by: "filament"` shows where each colour ended up.
 
 A logo in three colours, about 236 mm wide, PLA, 1 mm relief. Slicer estimates, not checked with a real print yet:
 
