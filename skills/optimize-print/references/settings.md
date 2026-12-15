@@ -80,6 +80,21 @@ overhang area below 15, 30 and 45 degrees, measured the same way.
 - When supports take more than about a tenth of the print, try another orientation (`object_auto_orient`,
   `object_transform`) or a cut (`object_cut`) before tuning them.
 
+## Before the numbers: placing the part
+
+Common advice from beginners' guides and the OrcaSlicer wiki, worth checking before any variant:
+
+- Put the largest flat face on the bed. Layers bond less than lines do, so a part that takes a load lies along it.
+  Try turning the part before accepting supports.
+- Seam: for a part seen from one side, `seam_position` "back". On a round part, paint the seam into a recess.
+  "aligned" can leave a visible groove.
+- Brim only for tall thin parts or little contact with the bed. A flat, wide part doesn't need one.
+- Ironing (`ironing_type` "top") when a flat top is what people will see. It costs time: on a 28.7 mm disc at 0.2 mm
+  it added 2 min 17 s to 3 min 21 s.
+- Anything narrower than about two line widths (0.8 mm with a 0.4 mm nozzle) turns into gap fill or disappears.
+  Thicken it in the model or use thinner layers.
+- One change at a time when you don't know the cause.
+
 ## Copies
 
 Several small parts on one plate save time, as above. The other side: one that comes loose can ruin them all. For more
