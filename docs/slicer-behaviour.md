@@ -88,6 +88,8 @@ has `repeats` for that.
 - Per plate: `print_sequence`, `first_layer_print_sequence`, `spiral_mode` (the word `true`; `1` is ignored) and
   `bed_type`, of which only Cool Plate, High Temp Plate and Textured PEI Plate survive on a Kobra X.
 - Filaments with incompatible nozzle temperatures on one plate are refused with 194, a plate without objects with 206.
+  A project from Bambu Studio whose printer was switched to a Kobra X but whose process and filaments are still
+  Bambu's (`@BBL` in the name) gets 194 too. `preset_select` the process and each filament before slicing.
 - Parts with the same mesh share its number in `model_settings.config`. The slicer reads their settings in the order
   they are listed, one entry per copy.
 

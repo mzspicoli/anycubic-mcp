@@ -316,8 +316,9 @@ def test_pages(fake):
 
 def test_a_suggested_preset_fits_the_printer(fake):
     with pytest.raises(ToolError) as error:
-        server.preset_select("filament", "PLA")
+        server.preset_select("filament", "PL")
     assert "PLA @A" in str(error.value) and "PLA @B" not in str(error.value)
+    assert server.preset_select("filament", "PLA")["selected"]["filament"] == ["PLA @A"]
 
 
 def test_first_layer_temperature_is_named(fake):

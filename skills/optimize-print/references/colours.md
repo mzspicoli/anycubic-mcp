@@ -18,6 +18,26 @@ versions measured. Let the person choose.
 `plate_slice_stats` shows "Filament change" and "Prime tower" high in the list, and `filament_changes` is large. It
 doesn't pay when the colours change only once or twice in height, as with a sign or lettering on a flat top.
 
+## Colours side by side all the way up
+
+A logo, a sign or a keychain whose colours sit next to each other from the bottom to the top changes filament in
+every layer. Pegged parts don't help there: the letters come out loose, held only at the sides, and need glue. Print
+the whole body in one colour and the other colours only at the top. From the front it looks the same.
+
+1. `object_set_height_ranges` on the object, with the body's `filament_slot`, from 0 to about 4 layers below the top.
+2. Above that, each part keeps its own colour.
+
+For colours that stand out in relief, make the parts in the background colour shorter: scale them down in Z, keeping
+them on the bed (in the 3MF, the `transform` of each `component`). End the range one layer below their new top, so
+the colour above sits one layer deep in them, as in the next section.
+
+A logo in three colours, about 236 mm wide, PLA, 1 mm relief. Slicer estimates, not checked with a real print yet:
+
+| | Time | Filament | Changes |
+|---|---|---|---|
+| Colours all the way up | 9h 00m | 203 g | 116 |
+| Body in one colour, the colours on top | 3h 29m | 67 g | 7 |
+
 ## Raised lettering or a logo in another colour
 
 It can't be split into pegged parts, so it prints in one piece. Sunk only onto the flat top of the part below, thin
