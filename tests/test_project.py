@@ -22,7 +22,15 @@ def test_reads_the_scene(open_project):
         "index": 0, "plate": 0, "printable": True, "size": [30, 20, 10], "position": [100, 100, 0],
     }  # fmt: skip
     assert rows[0]["parts"] == [
-        {"index": 0, "name": "box 0", "type": "part", "triangles": 12, "volume_cm3": 6.0, "open_edges": 0}
+        {
+            "index": 0,
+            "name": "box 0",
+            "type": "part",
+            "size": [30, 20, 10],
+            "triangles": 12,
+            "volume_cm3": 6.0,
+            "open_edges": 0,
+        }
     ]
 
 

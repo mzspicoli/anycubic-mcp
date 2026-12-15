@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 
+import numpy as np
 import pytest
 from conftest import write_presets, write_project
 from test_protocol import Wire
@@ -304,6 +305,44 @@ def test_preview(fake, tmp_path):
         server.plate_preview(path=str(tmp_path / "p.png"))
     with pytest.raises(ToolError, match="not sliced"):
         server.plate_preview(show="slice")
+
+
+def test_preview_by_filament_needs_a_slice(fake):
+    with pytest.raises(ToolError, match="needs show"):
+        server.plate_preview(colour_by="filament")
+
+
+def test_part_transform(fake):
+    from anycubic_mcp.project import metadata
+
+    model_tools.part_add(0, "part", "cube", size=[10, 10, 6], position=[0, 0, 0])
+    p = app.session().current()
+
+    def part():
+        obj = p.object(0)
+        q = p.parts(obj)[1]
+        return q, (p.mesh(q).vertices @ q.transform[:3] + q.transform[3])
+
+    q, before = part()
+    reply = model_tools.part_transform(0, 1, size=[10, None, 3])
+    q, after = part()
+    assert reply["size"] == pytest.approx([10, 10, 3])
+    assert server.object_list(detail=True)["objects"][0]["parts"][1]["size"] == [10, 10, 3]
+    assert after[:, 2].min() == pytest.approx(before[:, 2].min())
+    assert after[:, :2].mean(axis=0) == pytest.approx(before[:, :2].mean(axis=0))
+    matrix = np.array(metadata(q.settings, "matrix").get("value").split(), dtype=float).reshape(4, 4)
+    assert matrix[:3].T == pytest.approx(q.transform)  # the app's copy of the placement follows
+    reply = model_tools.part_transform(0, 1, translate=[5, 0, 1], rotate=[0, 0, 90], scale=[2, 1, 1])
+    q, turned = part()
+    assert reply["size"] == pytest.approx([10, 20, 3])
+    assert turned.min(axis=0) == pytest.approx(after.min(axis=0) + [0, -5, 1] + [5, 0, 0])
+    model_tools.undo()
+    model_tools.undo()
+    assert part()[1] == pytest.approx(before)
+    with pytest.raises(ToolError, match="there is no 4"):
+        model_tools.part_transform(0, 4, scale=2)
+    with pytest.raises(ToolError, match="scale or size"):
+        model_tools.part_transform(0, 1, scale=2, size=[1, None, None])
 
 
 def test_pages(fake):

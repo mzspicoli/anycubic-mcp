@@ -1,6 +1,7 @@
 """Every tool that edits the model, proved by the G-code the installed slicer makes from it."""
 
 import itertools
+import json
 import zipfile
 
 import pytest
@@ -352,6 +353,32 @@ def test_filament_of_a_part_and_a_range(cube, tmp_path):
         body = [m for m in moves((await b.slice())[1]) if on_cube(m) and m.type != "Prime tower"]
         assert {m.tool for m in body if 5.3 < m.z < 7.9} == {2}
         assert {m.tool for m in body if m.z < 4.9 or m.z > 8.3} == {1}
+
+    bench(cube, tmp_path, steps)
+
+
+def test_a_shorter_part_in_the_colour_shown(cube, tmp_path):
+    async def steps(call, b):
+        # A raised letter's way: the part beside the cube is cut to half its height on the same base.
+        await call("filament_add", colour="#2040E0")
+        await call(
+            "part_add", object=0, type="part", shape="cube", size=[10, 20, 20], position=[145, 130, 10]
+        )
+        await call("object_set_filament", objects=[0], part=1, filament_slot=2)
+        made = await call("part_transform", object=0, part=1, scale=[1, 1, 0.5])
+        assert made["size"] == pytest.approx([10, 20, 10])
+        assert made["object"]["instances"][0]["size"] == pytest.approx([30, 20, 20])
+        found = [m for m in moves((await b.slice())[1]) if m.type != "Prime tower" and 119 < m.y < 141]
+        side = [m for m in found if m.x > 141]
+        assert side and max(m.z for m in side) == pytest.approx(10, abs=0.3)
+        assert {m.tool for m in side} == {2}
+        assert max(m.z for m in found) == pytest.approx(20, abs=0.3)
+        reply = await call.client.call_tool("plate_preview", {"show": "slice", "colour_by": "filament"})
+        assert not reply.is_error, reply.content[0].text
+        key = json.loads(reply.content[1].text)["colours"]
+        assert key["filament 2"] == "#2040E0" and "filament 1" in key
+        await call("undo")
+        assert (await call("object_list", detail=True))["objects"][0]["parts"][1]["size"] == [10, 20, 20]
 
     bench(cube, tmp_path, steps)
 

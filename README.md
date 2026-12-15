@@ -128,7 +128,7 @@ To get a newer version later, add `--refresh` after `uvx` once.
 
 ## Tools
 
-There are 53. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
+There are 54. The names follow the MCP server built into OrcaSlicer, so if you know that one you know most of these.
 
 | | |
 |---|---|
@@ -136,7 +136,7 @@ There are 53. The names follow the MCP server built into OrcaSlicer, so if you k
 | Placing things | `object_list`, `object_transform`, `object_transform_many`, `object_arrange`, `object_auto_orient`, `object_clone`, `object_delete`, `object_mirror`, `object_rename`, `object_reorder`, `object_set_printable` |
 | Changing shapes | `object_cut`, `object_split`, `object_assemble`, `object_simplify`, `object_add_primitive` |
 | Checking a model | `object_analyze` (overhangs, parts that start in the air, walls too thin to print, loose pieces) |
-| Holes, modifiers, support blockers | `part_add`, `part_change_type`, `part_delete`, `part_boolean` |
+| Parts, holes, modifiers, support blockers | `part_add`, `part_transform`, `part_change_type`, `part_delete`, `part_boolean` |
 | Settings | `settings_list`, `settings_get`, `settings_set`, `preset_list`, `preset_select` |
 | Per height | `object_set_height_ranges`, `object_set_variable_layer_height`, `plate_set_custom_gcode` (pauses, colour changes) |
 | Brim | `object_set_brim_ears` |

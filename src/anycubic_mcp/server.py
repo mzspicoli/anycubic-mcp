@@ -265,9 +265,9 @@ def project_export(
 def object_list(detail: bool = False, limit: Limit = 200, offset: Offset = 0) -> dict[str, Any]:
     """Objects with their setting overrides and instances: plate, printable, size in mm, and position, which is
     the centre in X and Y on the plate and the lowest point in Z. outside_bed marks one the slicer would
-    silently leave out. Objects of several parts list them. With detail, each part's triangles, volume and
-    open_edges (0 for a closed mesh). A mesh of millions of triangles takes some seconds the first time.
-    Indices shift when objects are deleted."""
+    silently leave out. Objects of several parts list them. With detail, each part's size in the object's own
+    coordinates, triangles, volume and open_edges (0 for a closed mesh). A mesh of millions of triangles takes
+    some seconds the first time. Indices shift when objects are deleted."""
     s = session()
     with s.lock:
         reply = page(s.current().describe(detail), offset, limit)
@@ -806,18 +806,22 @@ def plate_preview(
     whole_bed: bool = False,
     first_layer: Annotated[int, Field(ge=1)] = 1,
     layer: Annotated[int, Field(ge=1)] | None = None,
+    colour_by: Literal["feature", "filament"] = "feature",
     path: AbsolutePath | None = None,
 ) -> Any:
     """A picture of a plate. model: the objects as placed, each in a colour, without modifiers and negative
-    parts. slice: the printed lines of an up-to-date slice coloured by type, from first_layer up to layer
-    (1-based, all by default): layer 40 in view iso is the print stopped there; with first_layer 40 too and view
-    top, that layer alone. It frames the objects, or the bed with whole_bed; the bed's red edge is its front (X),
-    the green one its left side (Y). path also saves the PNG in a new file. The reply says what each colour is.
+    parts. slice: the printed lines of an up-to-date slice, from first_layer up to layer (1-based, all by
+    default): layer 40 in view iso is the print stopped there; with first_layer 40 too and view top, that layer
+    alone. Lines are coloured by type (colour_by feature), or with filament in the colour of the filament slot
+    that prints them, which shows where each colour of a multicolour print goes. It frames the objects, or the
+    bed with whole_bed; the bed's red edge is its front (X), the green one its left side (Y). path also saves the PNG in a new file. The reply says what each colour is.
     Some seconds for a large model."""
     s = session()
     target = output_file(path, False) if path else None
     if target and target.suffix.lower() != ".png":
         raise ToolError("path must end in .png.")
+    if colour_by == "filament" and show != "slice":
+        raise ToolError('colour_by "filament" needs show "slice".')
     with s.lock:
         p = s.current()
         p.plate_shift(plate)
@@ -829,10 +833,19 @@ def plate_preview(
             if not 1 <= first_layer <= last <= len(t.heights):
                 raise ToolError(f"Layers go from 1 to {len(t.heights)}, and first_layer not above layer.")
             t.ends[:, :2] -= low
-            picture, key = render.lines(t, size, view, whole_bed, (first_layer - 1, last - 1))
+            filaments = None
+            if colour_by == "filament":
+                filaments = [p.settings.colour(slot) for slot in range(1, p.settings.slots + 1)]
+            picture, key = render.lines(t, size, view, whole_bed, (first_layer - 1, last - 1), filaments)
             if not picture:
                 raise ToolError("Those layers print nothing.")
             reply |= {"layers": [first_layer, last], "z": t.heights[last - 1]}
+            if colour_by == "filament":
+                reply["colour_by"] = "filament"
+                if len(set(key.values())) < len(key):
+                    reply["note"] = (
+                        "Some of these filaments have the same colour; filament_set_colour tells them apart."
+                    )
         else:
             meshes, key = [], {}
             for obj in p.objects():

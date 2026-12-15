@@ -274,6 +274,32 @@ def part_add(
         return {"part": index, "object": p.describe()[object]}
 
 
+@tool()
+def part_transform(
+    object: ObjectIndex,
+    part: PartIndex,
+    mode: Literal["relative", "absolute"] = "relative",
+    translate: list[float] | None = None,
+    rotate: list[float] | None = None,
+    scale: float | list[float] | None = None,
+    size: list[float | None] | None = None,
+) -> dict[str, Any]:
+    """Move, turn or resize one part inside its object, as object_transform does for an instance. All in the
+    object's own coordinates, before its instances place it: translate [x,y,z] mm; rotate [x,y,z] degrees about
+    the object's X, then Y, then Z axis; scale a factor or [x,y,z] along the part's own axes; size [x,y,z] mm
+    along them, null to keep an axis (one value with two nulls keeps the proportions). The part keeps its centre
+    in X and Y and its lowest point unless translate moves it, so scale [1, 1, 0.5] halves its height on the same
+    base. The reply, like object_list with detail, gives the part's size along the object's axes, which are its
+    own unless it was turned. mode says whether rotate and scale add to the part's placement or replace it. An
+    object that stood on the bed is put back on it."""
+    s = session()
+    with s.lock:
+        p = s.current()
+        with p.atomic():
+            size = editing.transform_part(p, p.object(object), part, mode, translate, rotate, scale, size)
+        return {"part": part, "size": size, "object": p.describe()[object]}
+
+
 @tool(idempotent=True)
 def part_change_type(object: ObjectIndex, part: PartIndex, type: PartType) -> dict[str, Any]:
     """Change what a part is: part, negative, modifier, support_blocker or support_enforcer."""
