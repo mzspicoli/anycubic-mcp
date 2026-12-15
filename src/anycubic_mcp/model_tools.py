@@ -289,8 +289,9 @@ def part_transform(
     the object's X, then Y, then Z axis; scale a factor or [x,y,z] along the part's own axes; size [x,y,z] mm
     along them, null to keep an axis (one value with two nulls keeps the proportions). The part keeps its centre
     in X and Y and its lowest point unless translate moves it, so scale [1, 1, 0.5] halves its height on the same
-    base; object_list with detail gives each part's size. mode says whether rotate and scale add to the part's placement or replace it. An object
-    that stood on the bed is put back on it."""
+    base. The reply, like object_list with detail, gives the part's size along the object's axes, which are its
+    own unless it was turned. mode says whether rotate and scale add to the part's placement or replace it. An
+    object that stood on the bed is put back on it."""
     s = session()
     with s.lock:
         p = s.current()
