@@ -35,6 +35,8 @@ already answers them.
      off: supports that start on the bed can't reach what hangs over the object itself.
    - A small `bed_contact_cm2` under a tall part: suggest a brim or `object_set_brim_ears`.
    - Several `pieces` in one object: ask if they should be separate (`object_split`).
+   - It doesn't look for clips. Find them with `plate_preview`, and if there are any, choose how the part lies before
+     anything else: see "placing the part" in [references/settings.md](references/settings.md).
 3. `settings_get` for `layer_height`, `wall_loops`, `sparse_infill_pattern`, `sparse_infill_density`,
    `top_shell_layers`, `top_shell_thickness`, `bottom_shell_layers`, `enable_support`, `support_type`,
    `support_threshold_angle`. Check `object_list` for overrides: they beat the project's settings, so a change to the

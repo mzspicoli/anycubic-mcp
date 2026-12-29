@@ -86,6 +86,10 @@ Common advice from beginners' guides and the OrcaSlicer wiki, worth checking bef
 
 - Put the largest flat face on the bed. Layers bond less than lines do, so a part that takes a load lies along it.
   Try turning the part before accepting supports.
+- Clips and thin legs that bend when the part is fitted carry a load, even on a tiny part. Turn the part so the legs lie
+  as close to the layers as they can, with no support on the faces that mate. A small frame in matte PLA had 1.4 x 2 mm
+  legs at 57 degrees to the layers, and both clips broke the first time it was fitted. Laid on its long wall, that angle
+  is 33 degrees. For thin legs, also suggest PETG, or a thicker root on the side that doesn't mate.
 - Seam: for a part seen from one side, `seam_position` "back". On a round part, paint the seam into a recess.
   "aligned" can leave a visible groove.
 - Brim only for tall thin parts or little contact with the bed. A flat, wide part doesn't need one.
